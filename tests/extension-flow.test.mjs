@@ -146,6 +146,13 @@ test('streaming title-only reply triggers one Continue and then stops', async ()
     await wait(1100);
     assert.deepEqual(continueCalls, ['/continue']);
 
+    chat[0] = {
+        name: 'Character',
+        is_user: false,
+        is_system: false,
+        mes: '上一轮正文。\n\nSENTINEL DATA_FILE: OLD\n故事未定\n于December 28, 2026\n记录',
+    };
+    chat[1].mes += '\n\n于December 29, 2026 8:29 PM\n记录';
     context.extensionSettings.anti_truncation.requireEndingMarker = true;
     context.extensionSettings.anti_truncation.lightweightStatusFix = true;
     eventSource.emit(event_types.GENERATION_STARTED, 'normal', {}, false);
@@ -153,7 +160,11 @@ test('streaming title-only reply triggers one Continue and then stops', async ()
     eventSource.emit(event_types.GENERATION_ENDED);
     await wait(1100);
     assert.equal(rawCalls.length, 1);
-    assert.ok(rawCalls[0].prompt.length < 1000);
+    assert.ok(rawCalls[0].prompt.length < 3000);
+    assert.match(rawCalls[0].prompt, /状态栏样本 1/);
+    assert.match(rawCalls[0].prompt, /每一轮的状态栏都不完全一样/);
+    assert.match(rawCalls[0].prompt, /SENTINEL DATA_FILE: OLD/);
+    assert.equal((chat[1].mes.match(/记录/g) || []).length, 1);
     assert.match(chat[1].mes, /SENTINEL DATA_FILE: TEST/);
     assert.equal(updatedMessage.messageId, 1);
     assert.equal(savedChat, true);

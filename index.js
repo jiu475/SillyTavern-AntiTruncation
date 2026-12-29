@@ -11,7 +11,7 @@ import {
 
 const MODULE_NAME = 'anti_truncation';
 const EXTENSION_NAME = '防截断助手';
-const VERSION = '1.3.0';
+const VERSION = '1.3.1';
 const PROMPT_KEY = 'anti_truncation_guard';
 
 // SillyTavern extension prompt constants. Numeric values are used instead of
@@ -771,57 +771,105 @@ async function triggerContinue(analysis, messageId) {
 }
 
 
-function previousStatusBar(beforeMessageId) {
-    const chat = Array.isArray(ctx().chat) ? ctx().chat : [];
-    const markers = String(settings.endingMarkers || '')
+function statusBarMarkers() {
+    return String(settings.endingMarkers || '')
         .split(/[,，\n]/)
         .map(marker => marker.trim())
         .filter(Boolean);
+}
+
+function extractStatusBar(text) {
+    const visible = visibleText(text || '');
+    const positions = statusBarMarkers()
+        .map(marker => visible.lastIndexOf(marker))
+        .filter(position => position >= 0);
+    if (positions.length === 0) return '';
+
+    let start = Math.min(...positions);
+    const before = visible.slice(0, start);
+    const lines = before.split(/\r?\n/);
+    // Keep a short decorative header / separator / code fence that belongs
+    // to the status block instead of starting exactly at the marker.
+    let includedLines = 0;
+    for (let index = lines.length - 1; index >= 0 && includedLines < 3; index -= 1) {
+        const line = lines[index].trim();
+        if (!line) continue;
+        if (/^(?:```|~~~|[-=*_─━]{3,}|<[^>]+>|\[[^\]]+\]|【[^】]+】)$/.test(line)) {
+            start = before.lastIndexOf(lines[index]);
+            includedLines += 1;
+            continue;
+        }
+        break;
+    }
+    return visible.slice(start).trim().slice(0, 3000);
+}
+
+function statusBarExamples(beforeMessageId, limit = 3) {
+    const chat = Array.isArray(ctx().chat) ? ctx().chat : [];
+    const examples = [];
     for (let index = Math.min(beforeMessageId - 1, chat.length - 1); index >= 0; index -= 1) {
         const message = chat[index];
         if (!message || message.is_user || message.is_system) continue;
-        const text = visibleText(message.mes || '');
-        const positions = markers
-            .map(marker => text.lastIndexOf(marker))
-            .filter(position => position >= 0);
-        if (positions.length === 0) continue;
-        return text.slice(Math.min(...positions)).slice(0, 2500);
+        const statusBar = extractStatusBar(message.mes || '');
+        if (statusBar) examples.push(statusBar);
+        if (examples.length >= limit) break;
     }
-    return '';
+    return examples.reverse();
+}
+
+function recentConversationContext(messageId) {
+    const chat = Array.isArray(ctx().chat) ? ctx().chat : [];
+    return chat
+        .slice(Math.max(0, messageId - 5), messageId)
+        .map(message => {
+            const role = message.is_user ? '用户' : (message.name || '角色');
+            return `${role}：${visibleText(message.mes || '').slice(-1600)}`;
+        })
+        .join('\n\n');
+}
+
+function stripPartialStatusTail(text) {
+    return String(text || '')
+        .replace(/\n{1,3}(?:于\s*)?(?:\d{4}[-年/]\d{1,2}[-月/]\d{1,2}日?|[A-Z][a-z]+ \d{1,2}, \d{4})[^\n]{0,40}\n\s*记录\s*$/i, '')
+        .replace(/\n{2,}\s*记录\s*$/, '')
+        .trimEnd();
 }
 
 async function appendLightweightStatusBar(message, messageId) {
     const context = ctx();
     if (typeof context.generateRaw !== 'function') return false;
 
-    const currentReply = visibleText(message.mes || '').slice(-4500);
-    const previous = previousStatusBar(messageId);
+    const currentReply = visibleText(message.mes || '').slice(-6000);
+    const examples = statusBarExamples(messageId, 3);
+    const recentContext = recentConversationContext(messageId);
     const prompt = [
-        previous ? `上一轮状态栏格式如下：\n${previous}` : '结尾状态栏必须包含 SENTINEL DATA_FILE、故事未定和记录。',
-        `\n本轮回复结尾如下：\n${currentReply}`,
-        '\n请根据本轮回复更新状态栏。只输出完整状态栏本身，不要续写剧情，不要解释，不要重复正文。',
-    ].join('\n');
+        '下面是最近几轮回复结尾的状态栏。每一轮的状态栏都不完全一样：字段、数值、日期和记录内容会随剧情变化。',
+        '请先从这些样本中自动识别不变的版式、字段顺序和写法，再根据最近上文与本轮回复推断本轮应有的新值。不要照抄旧日期、旧数值或旧记录。',
+        examples.length
+            ? examples.map((example, index) => `\n【状态栏样本 ${index + 1}】\n${example}`).join('\n')
+            : '\n【状态栏样本】\n结尾状态栏必须包含 SENTINEL DATA_FILE、故事未定和记录。',
+        recentContext ? `\n【最近上文】\n${recentContext}` : '',
+        `\n【本轮回复】\n${currentReply}`,
+        '\n只输出本轮完整状态栏本身。保持样本的版式、字段顺序、符号和语言；字段值必须按本轮剧情更新。不要续写剧情，不要解释，不要重复正文。',
+    ].filter(Boolean).join('\n');
 
     state.lightweightStatusFixInProgress = true;
-    setStatus('轻量补状态栏', '只发送上一轮状态栏和本轮结尾，不再把整段上下文重发一遍。');
+    setStatus('轻量补状态栏', '正在从最近几轮状态栏自动识别版式，并按本轮上文更新字段。');
     addLog('检测到缺状态栏，改用轻量补写，避免整段上下文 Continue。');
     try {
         const result = await context.generateRaw({
             prompt,
             systemPrompt: '你只负责补写角色扮演回复结尾的状态栏。严格沿用给出的格式，只输出状态栏。',
-            responseLength: 800,
+            responseLength: 1200,
         });
         const statusBar = visibleText(stripReasoning(String(result || ''))).trim();
-        const markers = String(settings.endingMarkers || '')
-            .split(/[,，\n]/)
-            .map(marker => marker.trim())
-            .filter(Boolean);
+        const markers = statusBarMarkers();
         if (!statusBar || !markers.some(marker => statusBar.includes(marker))) {
             addLog('轻量补状态栏未返回有效状态栏，已停止，不再整段重发。');
             setStatus('状态栏未补上', '轻量请求没有返回有效状态栏，已停止以免继续烧时间和费用。');
             return true;
         }
-        message.mes = `${String(message.mes || '').trimEnd()}\n\n${statusBar}`;
+        message.mes = `${stripPartialStatusTail(message.mes)}\n\n${statusBar}`;
         if (typeof context.updateMessageBlock === 'function') {
             context.updateMessageBlock(messageId, message);
         }
