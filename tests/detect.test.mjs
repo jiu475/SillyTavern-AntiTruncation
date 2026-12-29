@@ -179,3 +179,15 @@ test('slims old status bars, duplicate system paragraphs and old turns', () => {
     assert.equal(result.messages.at(-1).content, '最新输入');
     assert.ok(result.messages.some(message => message.content.includes('SENTINEL DATA_FILE')));
 });
+
+
+test('prompt slimming preserves thinking-plugin tags', () => {
+    const tagged = '<thinkless_preset>这是一段用于识别思考开始的指定标签内容，需要完整保留下来，不能因为重复就被删除。</thinkless_preset>';
+    const result = slimPromptMessages([
+        { role: 'system', content: tagged },
+        { role: 'system', content: tagged },
+        { role: 'user', content: '继续' },
+    ], { markers: '', keepStatusBars: 3, budgetTokens: 0 });
+    assert.equal(result.dedupedParagraphs, 0);
+    assert.equal(result.messages.filter(message => message.content.includes('thinkless_preset')).length, 2);
+});
