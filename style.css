@@ -1,0 +1,129 @@
+.st-at-settings {
+    box-sizing: border-box;
+    width: 100%;
+}
+
+.st-at-settings *,
+.st-at-settings *::before,
+.st-at-settings *::after {
+    box-sizing: border-box;
+}
+
+.st-at-settings .inline-drawer-content {
+    overflow-wrap: anywhere;
+}
+
+.st-at-intro,
+.st-at-note,
+.st-at-warning {
+    line-height: 1.55;
+    opacity: 0.88;
+}
+
+.st-at-warning {
+    margin-bottom: 0;
+}
+
+.st-at-settings h4 {
+    margin: 18px 0 8px;
+    font-size: 1em;
+}
+
+.st-at-status {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin: 12px 0;
+    padding: 12px;
+    border: 1px solid var(--SmartThemeBorderColor, rgba(127, 127, 127, 0.45));
+    border-radius: 12px;
+    background: var(--SmartThemeBlurTintColor, rgba(127, 127, 127, 0.12));
+}
+
+.st-at-status > div {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.st-at-status span {
+    font-size: 0.85em;
+    opacity: 0.75;
+}
+
+.st-at-status strong {
+    overflow-wrap: anywhere;
+}
+
+.st-at-status p {
+    grid-column: 1 / -1;
+    margin: 2px 0 0;
+    line-height: 1.5;
+}
+
+.st-at-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 12px 0;
+}
+
+.st-at-actions .menu_button {
+    flex: 1 1 150px;
+    min-height: 40px;
+    white-space: normal;
+}
+
+.st-at-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin: 10px 0;
+}
+
+.st-at-grid label,
+.st-at-wide-label {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+}
+
+.st-at-wide-label {
+    margin: 10px 0;
+}
+
+.st-at-settings input,
+.st-at-settings select,
+.st-at-settings textarea {
+    width: 100%;
+    min-width: 0;
+}
+
+.st-at-textarea {
+    min-height: 110px;
+    resize: vertical;
+    line-height: 1.5;
+}
+
+.st-at-log {
+    max-height: 180px;
+    overflow: auto;
+    padding: 10px;
+    border: 1px solid var(--SmartThemeBorderColor, rgba(127, 127, 127, 0.45));
+    border-radius: 10px;
+    font-size: 0.9em;
+    line-height: 1.55;
+    white-space: pre-wrap;
+}
+
+@media (max-width: 560px) {
+    .st-at-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .st-at-actions .menu_button {
+        flex-basis: calc(50% - 4px);
+    }
+}

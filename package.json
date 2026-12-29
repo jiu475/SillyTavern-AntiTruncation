@@ -1,0 +1,1 @@
+{"description":"SillyTavern UI extension that detects truncated streaming replies and automatically continues them.","license":"MIT","name":"sillytavern-anti-truncation","private":true,"scripts":{"check":"node --check index.js && node --check lib/detect.js && node --test","test":"node --test"},"type":"module","version":"1.0.0"}

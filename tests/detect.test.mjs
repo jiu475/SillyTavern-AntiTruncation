@@ -1,0 +1,111 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+    analyzeMessage,
+    continuationMadeNoProgress,
+    countVisibleChars,
+    modelMatchesFilter,
+    stripReasoning,
+    upsertAdditionalParameter,
+} from '../lib/detect.js';
+
+test('detects an empty visible reply after reasoning', () => {
+    const result = analyzeMessage('<think>still thinking</think>');
+    assert.equal(result.shouldContinue, true);
+    assert.equal(result.code, 'empty');
+});
+
+test('detects title-only replies', () => {
+    for (const text of ['# 雨夜重逢', '《雨夜重逢》', '第一章 雨夜', '**雨夜重逢**']) {
+        const result = analyzeMessage(text);
+        assert.equal(result.shouldContinue, true, text);
+        assert.equal(result.code, 'title-only', text);
+    }
+});
+
+test('detects a reply cut in the middle of a sentence', () => {
+    const result = analyzeMessage('他推开门，刚想开口，却看见走廊尽头站着');
+    assert.equal(result.shouldContinue, true);
+    assert.equal(result.code, 'incomplete-ending');
+});
+
+test('detects unclosed dialogue and code fences', () => {
+    assert.equal(analyzeMessage('他低声说：“别走。').code, 'unbalanced');
+    assert.equal(analyzeMessage('```js\nconsole.log(1)').code, 'unbalanced');
+});
+
+test('accepts a complete short reply by default', () => {
+    const result = analyzeMessage('他点了点头，转身离开了房间。');
+    assert.equal(result.shouldContinue, false);
+    assert.equal(result.code, 'complete');
+});
+
+test('can continue a complete reply until the target length', () => {
+    const result = analyzeMessage('他点了点头。', {
+        targetChars: 900,
+        forceTarget: true,
+    });
+    assert.equal(result.shouldContinue, true);
+    assert.equal(result.code, 'below-target');
+});
+
+test('stops at the hard character cap even if the ending is incomplete', () => {
+    const result = analyzeMessage('字'.repeat(200), { maxTotalChars: 100 });
+    assert.equal(result.shouldContinue, false);
+    assert.equal(result.code, 'max-total-chars');
+});
+
+test('counts visible characters without whitespace or reasoning', () => {
+    assert.equal(countVisibleChars('<think>hidden</think>你 好\n世界'), 4);
+    assert.equal(stripReasoning('<thinking>x</thinking>正文'), '正文');
+});
+
+test('detects continuations that add nothing or repeat the tail', () => {
+    const previous = '他站在雨里，看着远处亮起的灯，一句话也没有说出口。';
+    assert.equal(continuationMadeNoProgress(previous, previous), true);
+    assert.equal(continuationMadeNoProgress(previous, `${previous}嗯。`), true);
+    assert.equal(
+        continuationMadeNoProgress(previous, `${previous}${previous}`),
+        true,
+    );
+    assert.equal(
+        continuationMadeNoProgress(
+            previous,
+            `${previous}片刻后，他终于抬起头，把伞向她那边倾了过去，轻声说先回家吧。`,
+        ),
+        false,
+    );
+});
+
+test('matches comma-separated model filters case-insensitively', () => {
+    assert.equal(modelMatchesFilter('', 'anything'), true);
+    assert.equal(modelMatchesFilter('argon, opus', '【梨量】gemini-4-ARGON'), true);
+    assert.equal(modelMatchesFilter('argon', 'gemini-flash'), false);
+});
+
+test('upserts YAML additional parameters without dropping other lines', () => {
+    const inserted = upsertAdditionalParameter('top_k: 20', 'reasoning_effort', 'low');
+    assert.equal(inserted.changed, true);
+    assert.equal(inserted.text, 'top_k: 20\nreasoning_effort: low');
+
+    const replaced = upsertAdditionalParameter(
+        'reasoning_effort: high\ntop_k: 20',
+        'reasoning_effort',
+        'low',
+    );
+    assert.equal(replaced.text, 'reasoning_effort: low\ntop_k: 20');
+
+    const list = upsertAdditionalParameter('- top_k: 20', 'reasoning_effort', 'low');
+    assert.equal(list.changed, false);
+    assert.equal(list.text, '- top_k: 20');
+});
+
+test('upserts JSON additional parameters and refuses invalid JSON', () => {
+    const inserted = upsertAdditionalParameter('{"top_k":20}', 'reasoning_effort', 'low');
+    assert.deepEqual(JSON.parse(inserted.text), { top_k: 20, reasoning_effort: 'low' });
+
+    const invalid = upsertAdditionalParameter('{not json', 'reasoning_effort', 'low');
+    assert.equal(invalid.changed, false);
+    assert.equal(invalid.text, '{not json');
+});
