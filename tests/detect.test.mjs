@@ -201,3 +201,13 @@ test('continues body before a residual date/record tail', () => {
     assert.equal(result.code, 'incomplete-ending');
     assert.equal(result.shouldContinue, true);
 });
+
+
+test('continues incomplete body even when status bar exists', () => {
+    const result = analyzeMessage('正文写到靶场刺\n\nSENTINEL DATA_FILE\n故事未定\n记录', {
+        requireEndingMarker: true,
+        endingMarkers: 'SENTINEL DATA_FILE,故事未定',
+    });
+    assert.equal(result.code, 'incomplete-ending');
+    assert.equal(result.shouldContinue, true);
+});

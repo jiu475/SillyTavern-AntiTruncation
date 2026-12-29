@@ -15,7 +15,7 @@ import {
 
 const MODULE_NAME = 'anti_truncation';
 const EXTENSION_NAME = '防截断助手';
-const VERSION = '1.6.2';
+const VERSION = '1.6.3';
 const PROMPT_KEY = 'anti_truncation_guard';
 
 // SillyTavern extension prompt constants. Numeric values are used instead of
@@ -140,6 +140,7 @@ const state = {
     messageReceivedForGeneration: false,
     generationSnapshot: null,
     evaluationTimer: null,
+    evaluationWaitStartedAt: 0,
     watchdogTimer: null,
     status: '待命',
     statusDetail: '等待生成。',
@@ -427,6 +428,7 @@ function onGenerationStarted(type, _options, dryRun) {
     state.watchdogStopping = false;
     state.watchdogTriggered = false;
     state.messageReceivedForGeneration = false;
+    state.evaluationWaitStartedAt = 0;
     const snapshotMessage = latestAssistantMessage();
     state.generationSnapshot = {
         chatLength: Array.isArray(ctx().chat) ? ctx().chat.length : 0,
@@ -919,9 +921,9 @@ async function appendLightweightStatusBar(message, messageId) {
         const statusBar = visibleText(stripReasoning(String(result || ''))).trim();
         const markers = statusBarMarkers();
         if (!statusBar || !markers.some(marker => statusBar.includes(marker))) {
-            addLog('轻量补状态栏未返回有效状态栏，已停止，不再整段重发。');
-            setStatus('状态栏未补上', '轻量请求没有返回有效状态栏，已停止以免继续烧时间和费用。');
-            return true;
+            addLog('轻量补状态栏未返回有效状态栏，改用自动 Continue 兜底。');
+            setStatus('状态栏未补上', '轻量请求没有返回有效状态栏，正在改用自动 Continue。');
+            return false;
         }
         message.mes = `${stripPartialStatusTail(message.mes)}\n\n${statusBar}`;
         if (typeof context.updateMessageBlock === 'function') {
@@ -935,9 +937,9 @@ async function appendLightweightStatusBar(message, messageId) {
         addLog('状态栏已轻量补上，未重发整段上下文。');
         return true;
     } catch (error) {
-        addLog(`轻量补状态栏失败：${error?.message || error}。已停止，不再整段重发。`);
-        setStatus('状态栏补写失败', '上游请求失败，已停止自动重试。');
-        return true;
+        addLog(`轻量补状态栏失败：${error?.message || error}。改用自动 Continue 兜底。`);
+        setStatus('状态栏补写失败', '轻量请求失败，正在改用自动 Continue。');
+        return false;
     } finally {
         state.lightweightStatusFixInProgress = false;
         renderStatus(true);
@@ -987,9 +989,13 @@ async function evaluateLatestMessage(reason, options = {}) {
         const unchanged = chatLength === snapshot.chatLength
             && messageId === snapshot.messageId
             && String(message.mes || '') === snapshot.messageText;
-        if (unchanged && Date.now() - state.startedAt < 10000) {
-            scheduleEvaluation(`${reason}-waiting-for-message`, options);
-            return;
+        if (unchanged) {
+            if (!state.evaluationWaitStartedAt) state.evaluationWaitStartedAt = Date.now();
+            if (Date.now() - state.evaluationWaitStartedAt < 15000) {
+                scheduleEvaluation(`${reason}-waiting-for-message`, options);
+                return;
+            }
+            addLog('等待新消息提交超时，改按当前最新回复检测。');
         }
     }
 
@@ -1009,6 +1015,7 @@ async function evaluateLatestMessage(reason, options = {}) {
         }
     }
 
+    state.evaluationWaitStartedAt = 0;
     const text = String(message.mes || '');
     state.streamChars = countVisibleChars(text);
 
@@ -1162,7 +1169,7 @@ function applyArgonPreset() {
         maxContinuations: 3,
         continueDelaySeconds: 0.8,
         maxTotalChars: 12000,
-        modelFilter: 'argon',
+        modelFilter: '',
         streamWatchdog: true,
         stallSeconds: 45,
         fastFirstToken: false,
@@ -1173,7 +1180,7 @@ function applyArgonPreset() {
         dynamicTokenLimit: true,
         promptSlimming: true,
         promptTokenBudget: 0,
-        minMaxTokens: 2048,
+        minMaxTokens: 4096,
         requestReasoningEffort: 'low',
         injectPrompt: true,
         promptRole: 'system',
@@ -1223,7 +1230,7 @@ function applySpeedPreset() {
         dynamicTokenLimit: true,
         promptSlimming: true,
         promptTokenBudget: 0,
-        minMaxTokens: 2048,
+        minMaxTokens: 4096,
         requestReasoningEffort: 'minimal',
         injectPrompt: true,
         promptRole: 'system',
