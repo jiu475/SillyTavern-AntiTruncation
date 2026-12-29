@@ -5,6 +5,9 @@ import {
     analyzeMessage,
     continuationMadeNoProgress,
     countVisibleChars,
+    dynamicOutputTokenLimit,
+    dynamicStatusTokenLimit,
+    estimateTokenCount,
     modelMatchesFilter,
     stripReasoning,
     upsertAdditionalParameter,
@@ -125,4 +128,22 @@ test('upserts JSON additional parameters and refuses invalid JSON', () => {
     const invalid = upsertAdditionalParameter('{not json', 'reasoning_effort', 'low');
     assert.equal(invalid.changed, false);
     assert.equal(invalid.text, '{not json');
+});
+
+
+test('infers the output token limit from recent reply lengths', () => {
+    assert.equal(estimateTokenCount('你好世界'), 4);
+    const short = dynamicOutputTokenLimit(['短回复。', '也不长。'], { baseline: 4096 });
+    assert.equal(short.limit, 4096);
+
+    const longReply = '剧情'.repeat(2500);
+    const long = dynamicOutputTokenLimit(
+        ['短回复。', longReply, longReply],
+        { baseline: 4096, maximum: 16384 },
+    );
+    assert.ok(long.limit > 4096);
+    assert.ok(long.limit <= 16384);
+    assert.equal(long.sampleCount, 3);
+
+    assert.ok(dynamicStatusTokenLimit(['状态'.repeat(800)]) > 1200);
 });

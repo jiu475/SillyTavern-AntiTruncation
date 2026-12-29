@@ -85,7 +85,7 @@ SillyTavern-AntiTruncation/
 | --- | --- |
 | 模型过滤 | `argon` |
 | Context Size | `200000` |
-| Max Response Length | `4096` |
+| Max Response Length | 基础 `4096`，再按最近 8 条回复长度自动上调，最高 `16384` |
 | Streaming | 开启 |
 | Reasoning Effort | `low` |
 | 目标字数 | `1200` |

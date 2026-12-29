@@ -3,6 +3,8 @@ import {
     clampNumber,
     continuationMadeNoProgress,
     countVisibleChars,
+    dynamicOutputTokenLimit,
+    dynamicStatusTokenLimit,
     modelMatchesFilter,
     stripReasoning,
     upsertAdditionalParameter,
@@ -11,7 +13,7 @@ import {
 
 const MODULE_NAME = 'anti_truncation';
 const EXTENSION_NAME = '防截断助手';
-const VERSION = '1.3.1';
+const VERSION = '1.4.0';
 const PROMPT_KEY = 'anti_truncation_guard';
 
 // SillyTavern extension prompt constants. Numeric values are used instead of
@@ -44,6 +46,7 @@ const DEFAULT_SETTINGS = Object.freeze({
     slimRequestMode: 'on',
 
     requestGuard: true,
+    dynamicTokenLimit: true,
     minMaxTokens: 4096,
     requestReasoningEffort: 'auto',
 
@@ -202,6 +205,7 @@ function sanitizeSettings(candidate = {}) {
         'streamWatchdog',
         'fastFirstToken',
         'requestGuard',
+        'dynamicTokenLimit',
         'injectPrompt',
         'writeReasoningAdditionalParameter',
     ]) {
@@ -562,7 +566,17 @@ function onChatCompletionSettingsReady(request, requestContext) {
         if (request.top_logprobs === 0) delete request.top_logprobs;
     }
 
-    const floor = settings.minMaxTokens;
+    const recentAssistantTexts = (Array.isArray(ctx().chat) ? ctx().chat : [])
+        .filter(message => message && !message.is_user && !message.is_system)
+        .slice(-8)
+        .map(message => String(message.mes || ''));
+    const dynamicLimit = settings.dynamicTokenLimit
+        ? dynamicOutputTokenLimit(recentAssistantTexts, {
+            baseline: settings.minMaxTokens,
+            maximum: 16384,
+        })
+        : { limit: settings.minMaxTokens, referenceTokens: 0, sampleCount: 0 };
+    const floor = dynamicLimit.limit;
     let raised = false;
     if (Number.isFinite(Number(request.max_tokens))) {
         const next = Math.max(Number(request.max_tokens), floor);
@@ -584,7 +598,10 @@ function onChatCompletionSettingsReady(request, requestContext) {
     }
 
     addLog(
-        `请求防截断已生效：stream=true，输出额度至少 ${floor}`
+        `请求防截断已生效：stream=true，输出额度 ${floor}`
+        + `${settings.dynamicTokenLimit
+            ? `（按最近 ${dynamicLimit.sampleCount} 条回复自动计算，参考约 ${dynamicLimit.referenceTokens} tokens）`
+            : ''}`
         + `${raised ? '（已抬高）' : ''}`
         + `${settings.requestReasoningEffort !== 'auto'
             ? `，reasoning_effort=${settings.requestReasoningEffort}`
@@ -860,7 +877,7 @@ async function appendLightweightStatusBar(message, messageId) {
         const result = await context.generateRaw({
             prompt,
             systemPrompt: '你只负责补写角色扮演回复结尾的状态栏。严格沿用给出的格式，只输出状态栏。',
-            responseLength: 1200,
+            responseLength: dynamicStatusTokenLimit(examples),
         });
         const statusBar = visibleText(stripReasoning(String(result || ''))).trim();
         const markers = statusBarMarkers();
@@ -1116,6 +1133,7 @@ function applyArgonPreset() {
         firstTokenRetries: 0,
         slimRequestMode: 'on',
         requestGuard: true,
+        dynamicTokenLimit: true,
         minMaxTokens: 4096,
         requestReasoningEffort: 'low',
         injectPrompt: true,
