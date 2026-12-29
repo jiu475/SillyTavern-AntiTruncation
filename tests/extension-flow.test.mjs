@@ -96,12 +96,21 @@ test('streaming title-only reply triggers one Continue and then stops', async ()
 
     const request = {
         model: '【梨量】gemini-4-argon',
+        messages: [{ role: 'user', content: '继续故事' }],
         stream: false,
         max_tokens: 300,
+        seed: null,
+        user: '',
+        logprobs: false,
+        temperature: 0.8,
     };
     eventSource.emit(event_types.CHAT_COMPLETION_SETTINGS_READY, request, {});
     assert.equal(request.stream, true);
     assert.equal(request.max_tokens, 4096);
+    assert.equal('seed' in request, false);
+    assert.equal('user' in request, false);
+    assert.equal('logprobs' in request, false);
+    assert.equal(request.temperature, 0.8);
 
     chat[1] = {
         name: 'Character',

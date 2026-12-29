@@ -9,7 +9,7 @@ import {
 
 const MODULE_NAME = 'anti_truncation';
 const EXTENSION_NAME = '防截断助手';
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 const PROMPT_KEY = 'anti_truncation_guard';
 
 // SillyTavern extension prompt constants. Numeric values are used instead of
@@ -33,6 +33,10 @@ const DEFAULT_SETTINGS = Object.freeze({
 
     streamWatchdog: true,
     stallSeconds: 45,
+    fastFirstToken: false,
+    firstTokenTimeoutSeconds: 75,
+    firstTokenRetries: 1,
+    slimRequestMode: 'on',
 
     requestGuard: true,
     minMaxTokens: 4096,
@@ -41,10 +45,8 @@ const DEFAULT_SETTINGS = Object.freeze({
     injectPrompt: true,
     promptRole: 'system',
     promptText: [
-        '[防截断要求]',
-        '请完整写完本轮回复，不要只输出标题，不要在句子、对话或场景中途停止。',
-        '如果这是续写，请从上一段断开的位置自然接下去，不要重复已经写过的内容，不要解释续写过程，也不要重新写标题。',
-        '在达到自然结尾前不要提前收束；结尾应落在完整的句子上。',
+        '[防截断] 完整写完本轮回复，不要只写标题或在句中停止。',
+        '续写时从断点接续，不重复、不解释、不重写标题，结尾落在完整句子上。',
     ].join('\n'),
 
     applyContextSize: 32768,
@@ -59,6 +61,8 @@ const NUMERIC_LIMITS = Object.freeze({
     continueDelaySeconds: [0, 30],
     maxTotalChars: [500, 100000],
     stallSeconds: [0, 600],
+    firstTokenTimeoutSeconds: [15, 600],
+    firstTokenRetries: [0, 3],
     minMaxTokens: [256, 65536],
     applyContextSize: [4096, 262144],
     applyMaxTokens: [256, 65536],
@@ -103,6 +107,12 @@ const state = {
     generationEligible: false,
     startedAt: 0,
     lastTokenAt: 0,
+    firstTokenMs: 0,
+    firstTokenRetriesUsed: 0,
+    firstTokenStopping: false,
+    expectingPluginRetry: false,
+    requestPromptChars: 0,
+    requestMessageCount: 0,
     streamChunks: 0,
     streamChars: 0,
     streamText: '',
@@ -172,6 +182,7 @@ function sanitizeSettings(candidate = {}) {
         merged[key] = clampNumber(merged[key], DEFAULT_SETTINGS[key], min, max);
     }
     merged.maxContinuations = Math.round(merged.maxContinuations);
+    merged.firstTokenRetries = Math.round(merged.firstTokenRetries);
 
     for (const key of [
         'enabled',
@@ -180,6 +191,7 @@ function sanitizeSettings(candidate = {}) {
         'detectIncompleteEnding',
         'forceTarget',
         'streamWatchdog',
+        'fastFirstToken',
         'requestGuard',
         'injectPrompt',
         'writeReasoningAdditionalParameter',
@@ -192,6 +204,9 @@ function sanitizeSettings(candidate = {}) {
     }
     if (!['auto', 'low', 'medium', 'high'].includes(merged.applyReasoningEffort)) {
         merged.applyReasoningEffort = DEFAULT_SETTINGS.applyReasoningEffort;
+    }
+    if (!['on', 'off'].includes(merged.slimRequestMode)) {
+        merged.slimRequestMode = DEFAULT_SETTINGS.slimRequestMode;
     }
     if (!['system', 'user'].includes(merged.promptRole)) {
         merged.promptRole = DEFAULT_SETTINGS.promptRole;
@@ -307,7 +322,12 @@ function renderStatus(force = false) {
     };
 
     setText('st-at-status-state', state.status);
-    setText('st-at-status-chunks', state.streamChunks);
+    const firstTokenText = state.firstTokenMs > 0
+        ? `${(state.firstTokenMs / 1000).toFixed(1)}s`
+        : state.generationActive && state.startedAt
+            ? `${Math.max(0, (now - state.startedAt) / 1000).toFixed(0)}s…`
+            : '—';
+    setText('st-at-status-first-token', firstTokenText);
     setText('st-at-status-chars', `${state.streamChars} 字`);
     setText(
         'st-at-status-continuations',
@@ -363,9 +383,12 @@ function onGenerationStarted(type, _options, dryRun) {
 
     const normalizedType = String(type || 'normal').toLowerCase();
     const pluginContinue = normalizedType === 'continue' && state.expectingPluginContinue;
+    const pluginRetry = normalizedType === 'regenerate' && state.expectingPluginRetry;
     state.expectingPluginContinue = false;
+    state.expectingPluginRetry = false;
 
-    if (!pluginContinue) {
+    if (!pluginContinue && !pluginRetry) {
+        state.firstTokenRetriesUsed = 0;
         // A fresh user generation, swipe, regenerate or manual Continue starts
         // a new anti-truncation chain with its own paid-retry budget.
         resetChain();
@@ -376,6 +399,8 @@ function onGenerationStarted(type, _options, dryRun) {
     state.generationEligible = pluginEnabled() && isEligibleGenerationType(normalizedType);
     state.startedAt = Date.now();
     state.lastTokenAt = 0;
+    state.firstTokenMs = 0;
+    state.firstTokenStopping = false;
     state.streamChunks = 0;
     state.streamChars = 0;
     state.streamText = '';
@@ -393,7 +418,7 @@ function onGenerationStarted(type, _options, dryRun) {
     setStatus(
         state.generationEligible ? '生成中' : '生成中（不监控）',
         state.generationEligible
-            ? '正在接收流式输出；收到正文后开始计算停滞时间。'
+            ? '等待首字；收到正文后开始计算流停滞时间。'
             : `本轮类型为 ${normalizedType}，不自动续写。`,
     );
     startWatchdog();
@@ -408,6 +433,10 @@ function onStreamToken(payload) {
 
     state.streamChunks += 1;
     state.lastTokenAt = Date.now();
+    if (!state.firstTokenMs && state.startedAt) {
+        state.firstTokenMs = state.lastTokenAt - state.startedAt;
+        addLog(`首字已到达：${(state.firstTokenMs / 1000).toFixed(1)} 秒。`);
+    }
     if (text) {
         state.streamText = text;
         state.streamChars = countVisibleChars(text);
@@ -420,6 +449,12 @@ function onStreamToken(payload) {
 function onGenerationStopped() {
     state.generationActive = false;
     stopWatchdog();
+
+    if (state.firstTokenStopping) {
+        setStatus('首字卡死', '已停止无首字的请求，准备重新生成。');
+        void triggerFirstTokenRetry();
+        return;
+    }
 
     if (state.watchdogStopping) {
         setStatus('流已停滞', '已停止卡住的生成，准备从现有正文继续。');
@@ -459,6 +494,8 @@ function onChatChanged() {
     cancelEvaluation();
     stopWatchdog();
     state.generationActive = false;
+    state.firstTokenStopping = false;
+    state.firstTokenRetriesUsed = 0;
     state.lastRequestModel = '';
     resetChain();
     setStatus('待命', '已切换聊天，等待生成。');
@@ -476,6 +513,30 @@ function onChatCompletionSettingsReady(request, requestContext) {
     if (!modelAllowed(model)) return;
 
     request.stream = true;
+
+    const messages = Array.isArray(request.messages) ? request.messages : [];
+    state.requestMessageCount = messages.length;
+    state.requestPromptChars = messages.reduce((total, message) => {
+        if (typeof message?.content === 'string') return total + message.content.length;
+        if (!Array.isArray(message?.content)) return total;
+        return total + message.content.reduce(
+            (sum, part) => sum + String(part?.text || '').length,
+            0,
+        );
+    }, 0);
+
+    if (settings.slimRequestMode === 'on') {
+        // Remove only empty optional fields. Model, messages and every
+        // quality-related sampling parameter are left untouched.
+        for (const [key, value] of Object.entries(request)) {
+            if (key === 'model' || key === 'messages') continue;
+            if (value === null || value === undefined || value === '') {
+                delete request[key];
+            }
+        }
+        if (request.logprobs === false) delete request.logprobs;
+        if (request.top_logprobs === 0) delete request.top_logprobs;
+    }
 
     const floor = settings.minMaxTokens;
     let raised = false;
@@ -503,7 +564,7 @@ function onChatCompletionSettingsReady(request, requestContext) {
         + `${raised ? '（已抬高）' : ''}`
         + `${settings.requestReasoningEffort !== 'auto'
             ? `，reasoning_effort=${settings.requestReasoningEffort}`
-            : ''}。`,
+            : ''}；请求约 ${state.requestMessageCount} 条消息 / ${state.requestPromptChars} 字。`,
     );
 }
 
@@ -519,30 +580,7 @@ function stopWatchdog() {
     }
 }
 
-function checkWatchdog() {
-    if (
-        !pluginEnabled()
-        || !settings.streamWatchdog
-        || !settings.autoContinue
-        || settings.stallSeconds <= 0
-        || !state.generationActive
-        || !state.generationEligible
-        || state.watchdogTriggered
-        || !state.lastTokenAt
-        || state.streamChars <= 0
-        || !modelAllowed()
-    ) {
-        return;
-    }
-
-    const stalledFor = Date.now() - state.lastTokenAt;
-    if (stalledFor < settings.stallSeconds * 1000) return;
-
-    state.watchdogTriggered = true;
-    state.watchdogStopping = true;
-    setStatus('流已停滞', `正文已 ${settings.stallSeconds} 秒没有新片段，正在停止并续写。`);
-    addLog(`流式看门狗触发：${settings.stallSeconds} 秒无新片段。`);
-
+function stopCurrentGeneration() {
     const context = ctx();
     try {
         if (typeof context.stopGeneration === 'function') {
@@ -553,6 +591,58 @@ function checkWatchdog() {
     } catch (error) {
         console.warn(`[${MODULE_NAME}] stopGeneration failed`, error);
     }
+}
+
+function checkWatchdog() {
+    if (!pluginEnabled() || !state.generationActive || !state.generationEligible) return;
+    renderStatus(true);
+
+    const now = Date.now();
+    if (
+        settings.fastFirstToken
+        && settings.firstTokenRetries > 0
+        && state.firstTokenRetriesUsed < settings.firstTokenRetries
+        && !state.firstTokenStopping
+        && state.streamChunks === 0
+        && state.streamChars <= 0
+        && state.startedAt
+        && now - state.startedAt >= settings.firstTokenTimeoutSeconds * 1000
+        && modelAllowed()
+    ) {
+        state.firstTokenStopping = true;
+        setStatus(
+            '首字卡死',
+            `${settings.firstTokenTimeoutSeconds} 秒仍无正文，正在停止并重新生成。`,
+        );
+        addLog(`首字看门狗触发：${settings.firstTokenTimeoutSeconds} 秒无正文。`);
+        toast('warning', '首字等待超时，正在自动重试一次。');
+        stopCurrentGeneration();
+        setTimeout(() => {
+            if (state.firstTokenStopping) void triggerFirstTokenRetry();
+        }, 5000);
+        return;
+    }
+
+    if (
+        !settings.streamWatchdog
+        || !settings.autoContinue
+        || settings.stallSeconds <= 0
+        || state.watchdogTriggered
+        || !state.lastTokenAt
+        || state.streamChars <= 0
+        || !modelAllowed()
+    ) {
+        return;
+    }
+
+    const stalledFor = now - state.lastTokenAt;
+    if (stalledFor < settings.stallSeconds * 1000) return;
+
+    state.watchdogTriggered = true;
+    state.watchdogStopping = true;
+    setStatus('流已停滞', `正文已 ${settings.stallSeconds} 秒没有新片段，正在停止并续写。`);
+    addLog(`流式看门狗触发：${settings.stallSeconds} 秒无新片段。`);
+    stopCurrentGeneration();
 
     // If a SillyTavern fork does not emit GENERATION_STOPPED, still evaluate.
     // Evaluation itself waits while isGenerating() remains true.
@@ -585,8 +675,50 @@ function latestAssistantMessage(preferredId) {
     return null;
 }
 
-async function triggerContinue(analysis, messageId) {
+async function executeSlashCommand(command) {
     const context = ctx();
+    let result;
+    if (typeof context.executeSlashCommandsWithOptions === 'function') {
+        result = await context.executeSlashCommandsWithOptions(command, {
+            handleParserErrors: true,
+            handleExecutionErrors: true,
+            source: MODULE_NAME,
+        });
+    } else {
+        const slashModule = await import('../../../slash-commands.js');
+        result = await slashModule.executeSlashCommandsWithOptions(command, {
+            handleParserErrors: true,
+            handleExecutionErrors: true,
+            source: MODULE_NAME,
+        });
+    }
+    if (result?.isError) {
+        throw new Error(result.errorMessage || `${command} command failed`);
+    }
+    return result;
+}
+
+async function triggerFirstTokenRetry() {
+    if (!state.firstTokenStopping) return;
+    state.firstTokenStopping = false;
+    state.firstTokenRetriesUsed += 1;
+    state.expectingPluginRetry = true;
+    setStatus(
+        '首字重试中',
+        `正在重新生成（${state.firstTokenRetriesUsed} / ${settings.firstTokenRetries}），模型和参数不变。`,
+    );
+    addLog(`首字卡死，自动重新生成第 ${state.firstTokenRetriesUsed} 次。`);
+    try {
+        await executeSlashCommand('/regenerate');
+    } catch (error) {
+        state.expectingPluginRetry = false;
+        setStatus('首字重试失败', `重新生成未能启动：${error?.message || error}`);
+        addLog(`首字重试启动失败：${error?.message || error}`);
+        toast('error', '首字重试启动失败，请看防截断助手面板记录。');
+    }
+}
+
+async function triggerContinue(analysis, messageId) {
     state.chain.continuations += 1;
     state.chain.messageId = messageId;
     state.expectingPluginContinue = true;
@@ -599,25 +731,7 @@ async function triggerContinue(analysis, messageId) {
     toast('info', `检测到回复截断，正在自动续写（${state.chain.continuations}/${settings.maxContinuations}）`);
 
     try {
-        let result;
-        if (typeof context.executeSlashCommandsWithOptions === 'function') {
-            result = await context.executeSlashCommandsWithOptions('/continue', {
-                handleParserErrors: true,
-                handleExecutionErrors: true,
-                source: MODULE_NAME,
-            });
-        } else {
-            const slashModule = await import('../../../slash-commands.js');
-            result = await slashModule.executeSlashCommandsWithOptions('/continue', {
-                handleParserErrors: true,
-                handleExecutionErrors: true,
-                source: MODULE_NAME,
-            });
-        }
-
-        if (result?.isError) {
-            throw new Error(result.errorMessage || 'Continue command failed');
-        }
+        await executeSlashCommand('/continue');
     } catch (error) {
         state.expectingPluginContinue = false;
         state.manualStopChain = true;
@@ -836,6 +950,10 @@ function applyArgonPreset() {
         modelFilter: 'argon',
         streamWatchdog: true,
         stallSeconds: 45,
+        fastFirstToken: true,
+        firstTokenTimeoutSeconds: 75,
+        firstTokenRetries: 1,
+        slimRequestMode: 'on',
         requestGuard: true,
         minMaxTokens: 4096,
         requestReasoningEffort: 'low',
@@ -851,7 +969,7 @@ function applyArgonPreset() {
     updatePromptInjection();
     resetChain();
     applyRecommendedSettings();
-    addLog('已载入梨量 Argon 推荐：仅匹配 argon，目标 1200 字，最多续写 3 次，流停滞 45 秒后续写。');
+    addLog('已载入梨量 Argon 推荐：目标 1200 字，首字 75 秒卡死重试 1 次，流停滞 45 秒后续写。');
     toast('success', '梨量 Argon 推荐设置已应用。');
 }
 
@@ -991,6 +1109,7 @@ export async function onEnable() {
 
 export function onDisable() {
     runtimeDisabled = true;
+    state.firstTokenStopping = false;
     cancelEvaluation();
     stopWatchdog();
     const context = ctx();

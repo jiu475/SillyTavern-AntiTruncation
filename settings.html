@@ -1,167 +1,106 @@
 <div id="st-anti-truncation-settings" class="st-at-settings">
     <div class="inline-drawer">
-        <div class="inline-drawer-toggle inline-drawer-header">
-            <b>防截断助手</b>
+        <div class="inline-drawer-toggle inline-drawer-header st-at-header">
+            <span class="st-at-title"><b>防截断助手</b><small>v1.1.0</small></span>
             <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
-        <div class="inline-drawer-content">
-            <p class="st-at-intro">
-                保留酒馆原生流式传输；回复只剩标题、写到一半停下或流长时间不动时，
-                自动调用酒馆的 Continue 续写。它不会读取或保存你的 API 密钥。
-            </p>
+        <div class="inline-drawer-content st-at-panel">
+            <p class="st-at-intro">原生流式 · 截断自动续写 · 首字卡死自动重试。不读取或保存 API 密钥。</p>
 
             <div class="st-at-status" aria-live="polite">
                 <div><span>状态</span><strong id="st-at-status-state">待命</strong></div>
-                <div><span>流式片段</span><strong id="st-at-status-chunks">0</strong></div>
+                <div><span>首字</span><strong id="st-at-status-first-token">—</strong></div>
                 <div><span>已收到</span><strong id="st-at-status-chars">0 字</strong></div>
-                <div><span>本轮续写</span><strong id="st-at-status-continuations">0 / 3</strong></div>
+                <div><span>续写</span><strong id="st-at-status-continuations">0 / 3</strong></div>
                 <p id="st-at-status-detail">等待生成。</p>
             </div>
 
             <div class="st-at-actions">
-                <button id="st-at-argon-preset" class="menu_button" type="button">梨量 Argon 推荐</button>
-                <button id="st-at-apply-recommended" class="menu_button" type="button">应用推荐设置</button>
-                <button id="st-at-check-now" class="menu_button" type="button">检测上一条并续写</button>
-                <button id="st-at-stop-chain" class="menu_button" type="button">停止本轮自动续写</button>
+                <button id="st-at-argon-preset" class="menu_button st-at-primary" type="button">梨量 Argon 推荐</button>
+                <button id="st-at-apply-recommended" class="menu_button" type="button">应用酒馆设置</button>
+                <button id="st-at-check-now" class="menu_button" type="button">检测上一条</button>
+                <button id="st-at-stop-chain" class="menu_button" type="button">停止本轮续写</button>
             </div>
 
-            <h4>自动续写</h4>
-            <label class="checkbox_label" for="st-at-enabled">
-                <input id="st-at-enabled" type="checkbox" data-st-at-setting="enabled">
-                <span>启用防截断助手</span>
-            </label>
-            <label class="checkbox_label" for="st-at-auto-continue">
-                <input id="st-at-auto-continue" type="checkbox" data-st-at-setting="autoContinue">
-                <span>检测到截断后自动 Continue</span>
-            </label>
-            <label class="checkbox_label" for="st-at-detect-title">
-                <input id="st-at-detect-title" type="checkbox" data-st-at-setting="detectTitleOnly">
-                <span>只出标题时续写</span>
-            </label>
-            <label class="checkbox_label" for="st-at-detect-ending">
-                <input id="st-at-detect-ending" type="checkbox" data-st-at-setting="detectIncompleteEnding">
-                <span>句子没写完时续写</span>
-            </label>
-            <label class="checkbox_label" for="st-at-force-target">
-                <input id="st-at-force-target" type="checkbox" data-st-at-setting="forceTarget">
-                <span>结尾完整但未达目标字数也续写</span>
-            </label>
+            <section class="st-at-section">
+                <h4>自动续写</h4>
+                <div class="st-at-toggle-grid">
+                    <label class="st-at-toggle"><input type="checkbox" data-st-at-setting="enabled"><span>启用插件</span></label>
+                    <label class="st-at-toggle"><input type="checkbox" data-st-at-setting="autoContinue"><span>自动 Continue</span></label>
+                    <label class="st-at-toggle"><input type="checkbox" data-st-at-setting="detectTitleOnly"><span>只出标题时续写</span></label>
+                    <label class="st-at-toggle"><input type="checkbox" data-st-at-setting="detectIncompleteEnding"><span>句子未完时续写</span></label>
+                    <label class="st-at-toggle st-at-toggle-wide"><input type="checkbox" data-st-at-setting="forceTarget"><span>完整但未达目标字数也续写</span></label>
+                </div>
+                <div class="st-at-grid">
+                    <label><span>目标字数</span><input class="text_pole" type="number" min="0" max="20000" step="100" data-st-at-setting="targetChars"></label>
+                    <label><span>最多续写</span><input class="text_pole" type="number" min="0" max="10" step="1" data-st-at-setting="maxContinuations"></label>
+                    <label><span>续写等待（秒）</span><input class="text_pole" type="number" min="0" max="30" step="0.5" data-st-at-setting="continueDelaySeconds"></label>
+                    <label><span>总字数上限</span><input class="text_pole" type="number" min="500" max="100000" step="500" data-st-at-setting="maxTotalChars"></label>
+                </div>
+                <label class="st-at-wide-label"><span>只对这些模型启用（留空 = 全部）</span><input class="text_pole" type="text" placeholder="例如：argon" data-st-at-setting="modelFilter"></label>
+            </section>
 
-            <div class="st-at-grid">
-                <label>
-                    <span>目标字数</span>
-                    <input id="st-at-target-chars" class="text_pole" type="number" min="0" max="20000" step="100" data-st-at-setting="targetChars">
-                </label>
-                <label>
-                    <span>最多续写次数</span>
-                    <input id="st-at-max-continuations" class="text_pole" type="number" min="0" max="10" step="1" data-st-at-setting="maxContinuations">
-                </label>
-                <label>
-                    <span>续写前等待（秒）</span>
-                    <input id="st-at-continue-delay" class="text_pole" type="number" min="0" max="30" step="0.5" data-st-at-setting="continueDelaySeconds">
-                </label>
-                <label>
-                    <span>总字数安全上限</span>
-                    <input id="st-at-max-total" class="text_pole" type="number" min="500" max="100000" step="500" data-st-at-setting="maxTotalChars">
-                </label>
-            </div>
+            <section class="st-at-section">
+                <h4>首字与流式</h4>
+                <div class="st-at-toggle-grid">
+                    <label class="st-at-toggle"><input type="checkbox" data-st-at-setting="fastFirstToken"><span>首字卡死自动重试</span></label>
+                    <label class="st-at-toggle"><input type="checkbox" data-st-at-setting="streamWatchdog"><span>流停滞自动续写</span></label>
+                </div>
+                <div class="st-at-grid">
+                    <label><span>首字超时（秒）</span><input class="text_pole" type="number" min="15" max="600" step="5" data-st-at-setting="firstTokenTimeoutSeconds"></label>
+                    <label><span>首字重试次数</span><input class="text_pole" type="number" min="0" max="3" step="1" data-st-at-setting="firstTokenRetries"></label>
+                    <label><span>流停滞超时（秒）</span><input class="text_pole" type="number" min="0" max="600" step="5" data-st-at-setting="stallSeconds"></label>
+                    <label><span>请求精简</span><select class="text_pole" data-st-at-setting="slimRequestMode"><option value="on">开启</option><option value="off">关闭</option></select></label>
+                </div>
+                <p class="st-at-note">首字重试只处理排队卡死：超过设定时间仍无正文才停掉重发，不改模型、上下文和采样参数。重试会多产生一次请求费用。</p>
+            </section>
 
-            <label class="st-at-wide-label">
-                <span>只对这些模型启用（留空 = 全部；多个用逗号分隔）</span>
-                <input id="st-at-model-filter" class="text_pole" type="text" placeholder="例如：argon" data-st-at-setting="modelFilter">
-            </label>
+            <details class="st-at-details">
+                <summary>请求防截断</summary>
+                <div class="st-at-details-body">
+                    <label class="st-at-toggle"><input type="checkbox" data-st-at-setting="requestGuard"><span>强制流式并保证最低输出额度</span></label>
+                    <div class="st-at-grid">
+                        <label><span>最低 Max Tokens</span><input class="text_pole" type="number" min="256" max="65536" step="256" data-st-at-setting="minMaxTokens"></label>
+                        <label><span>Reasoning Effort</span><select class="text_pole" data-st-at-setting="requestReasoningEffort"><option value="auto">不修改</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
+                    </div>
+                    <p class="st-at-note">选 Low 会把 <code>reasoning_effort: low</code> 写入请求；若站方报 400，改回“不修改”。</p>
+                </div>
+            </details>
 
-            <h4>流式看门狗</h4>
-            <label class="checkbox_label" for="st-at-watchdog">
-                <input id="st-at-watchdog" type="checkbox" data-st-at-setting="streamWatchdog">
-                <span>流式输出长时间不动时，停止本轮并自动续写</span>
-            </label>
-            <div class="st-at-grid">
-                <label>
-                    <span>无新片段超时（秒，0 = 关闭）</span>
-                    <input id="st-at-stall-seconds" class="text_pole" type="number" min="0" max="600" step="5" data-st-at-setting="stallSeconds">
-                </label>
-            </div>
-            <p class="st-at-note">看门狗只在已经收到正文片段后计时；模型长时间思考、尚未出字时不会误停。</p>
+            <details class="st-at-details">
+                <summary>防截断提示注入</summary>
+                <div class="st-at-details-body">
+                    <div class="st-at-grid">
+                        <label class="st-at-toggle st-at-toggle-field"><input type="checkbox" data-st-at-setting="injectPrompt"><span>启用提示注入</span></label>
+                        <label><span>注入角色</span><select class="text_pole" data-st-at-setting="promptRole"><option value="system">System</option><option value="user">User</option></select></label>
+                    </div>
+                    <label class="st-at-wide-label"><span>注入内容</span><textarea class="text_pole st-at-textarea" rows="4" data-st-at-setting="promptText"></textarea></label>
+                </div>
+            </details>
 
-            <h4>请求防截断</h4>
-            <label class="checkbox_label" for="st-at-request-guard">
-                <input id="st-at-request-guard" type="checkbox" data-st-at-setting="requestGuard">
-                <span>每次 Chat Completion 请求强制流式，并保证最低输出额度</span>
-            </label>
-            <div class="st-at-grid">
-                <label>
-                    <span>最低 Max Tokens</span>
-                    <input id="st-at-min-max-tokens" class="text_pole" type="number" min="256" max="65536" step="256" data-st-at-setting="minMaxTokens">
-                </label>
-                <label>
-                    <span>请求中的 Reasoning Effort</span>
-                    <select id="st-at-request-reasoning" class="text_pole" data-st-at-setting="requestReasoningEffort">
-                        <option value="auto">不修改</option>
-                        <option value="low">Low</option>
-                        <option value="medium">Medium</option>
-                        <option value="high">High</option>
-                    </select>
-                </label>
-            </div>
-            <p class="st-at-note">
-                自定义中转站有时不会发送酒馆下拉框里的 Reasoning Effort。
-                选 Low 后，本插件会把 <code>reasoning_effort: low</code> 写入本次请求；
-                若站方报错 400，请改回“不修改”。
-            </p>
+            <details class="st-at-details">
+                <summary>一键应用到酒馆</summary>
+                <div class="st-at-details-body">
+                    <div class="st-at-grid">
+                        <label><span>Context Size</span><input class="text_pole" type="number" min="4096" max="262144" step="1024" data-st-at-setting="applyContextSize"></label>
+                        <label><span>Max Response</span><input class="text_pole" type="number" min="256" max="65536" step="256" data-st-at-setting="applyMaxTokens"></label>
+                        <label><span>Reasoning Effort</span><select class="text_pole" data-st-at-setting="applyReasoningEffort"><option value="auto">Auto</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
+                        <label class="st-at-toggle st-at-toggle-field"><input type="checkbox" data-st-at-setting="writeReasoningAdditionalParameter"><span>写入 Additional Parameters</span></label>
+                    </div>
+                    <p class="st-at-note">只改当前酒馆面板，不动 API 地址、模型名和密钥。</p>
+                </div>
+            </details>
 
-            <h4>防截断提示注入</h4>
-            <label class="checkbox_label" for="st-at-inject-prompt">
-                <input id="st-at-inject-prompt" type="checkbox" data-st-at-setting="injectPrompt">
-                <span>注入“不要只写标题、续写时不要重复”的提示</span>
-            </label>
-            <div class="st-at-grid">
-                <label>
-                    <span>注入角色</span>
-                    <select id="st-at-prompt-role" class="text_pole" data-st-at-setting="promptRole">
-                        <option value="system">System</option>
-                        <option value="user">User</option>
-                    </select>
-                </label>
-            </div>
-            <label class="st-at-wide-label">
-                <span>注入内容</span>
-                <textarea id="st-at-prompt-text" class="text_pole st-at-textarea" rows="5" data-st-at-setting="promptText"></textarea>
-            </label>
-
-            <h4>一键应用到酒馆</h4>
-            <div class="st-at-grid">
-                <label>
-                    <span>Context Size</span>
-                    <input id="st-at-apply-context" class="text_pole" type="number" min="4096" max="262144" step="1024" data-st-at-setting="applyContextSize">
-                </label>
-                <label>
-                    <span>Max Response Length</span>
-                    <input id="st-at-apply-max-tokens" class="text_pole" type="number" min="256" max="65536" step="256" data-st-at-setting="applyMaxTokens">
-                </label>
-                <label>
-                    <span>Reasoning Effort</span>
-                    <select id="st-at-apply-reasoning" class="text_pole" data-st-at-setting="applyReasoningEffort">
-                        <option value="auto">Auto</option>
-                        <option value="low">Low</option>
-                        <option value="medium">Medium</option>
-                        <option value="high">High</option>
-                    </select>
-                </label>
-            </div>
-            <label class="checkbox_label" for="st-at-write-additional">
-                <input id="st-at-write-additional" type="checkbox" data-st-at-setting="writeReasoningAdditionalParameter">
-                <span>同时把 Reasoning Effort 写进 Additional Parameters</span>
-            </label>
-            <p class="st-at-note">“应用推荐设置”只改当前酒馆面板，不改中转站后台，也不会动 API 地址、模型名和密钥。</p>
-
-            <div class="st-at-actions">
-                <button id="st-at-reset" class="menu_button" type="button">恢复插件默认设置</button>
-            </div>
-
-            <h4>最近记录</h4>
-            <div id="st-at-log" class="st-at-log" aria-live="polite">暂无记录。</div>
-            <p class="st-at-warning">自动续写会产生额外 API 请求和费用；次数上限就是你的止损线。</p>
+            <details class="st-at-details">
+                <summary>最近记录</summary>
+                <div class="st-at-details-body">
+                    <div id="st-at-log" class="st-at-log" aria-live="polite">暂无记录。</div>
+                    <div class="st-at-actions st-at-actions-single">
+                        <button id="st-at-reset" class="menu_button" type="button">恢复插件默认设置</button>
+                    </div>
+                    <p class="st-at-warning">自动续写和首字重试都会产生额外 API 请求；次数上限就是止损线。</p>
+                </div>
+            </details>
         </div>
     </div>
 </div>
