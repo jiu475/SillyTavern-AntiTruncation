@@ -40,6 +40,9 @@ test('streaming title-only reply triggers one Continue and then stops', async ()
         { name: 'Character', is_user: false, is_system: false, mes: '上一条完整回复。' },
     ];
     const continueCalls = [];
+    const rawCalls = [];
+    let updatedMessage = null;
+    let savedChat = false;
     const context = {
         chat,
         chatId: 'test-chat',
@@ -63,6 +66,14 @@ test('streaming title-only reply triggers one Continue and then stops', async ()
         setExtensionPrompt() {},
         isGenerating() { return false; },
         stopGeneration() {},
+        async generateRaw(options) {
+            rawCalls.push(options);
+            return 'SENTINEL DATA_FILE: TEST\n故事未定\n记录';
+        },
+        updateMessageBlock(messageId, message) {
+            updatedMessage = { messageId, mes: message.mes };
+        },
+        async saveChatConditional() { savedChat = true; },
         async executeSlashCommandsWithOptions(command) {
             continueCalls.push(command);
             return { isError: false };
@@ -133,5 +144,18 @@ test('streaming title-only reply triggers one Continue and then stops', async ()
     eventSource.emit(event_types.MESSAGE_RECEIVED, 1, 'continue');
     eventSource.emit(event_types.GENERATION_ENDED);
     await wait(1100);
+    assert.deepEqual(continueCalls, ['/continue']);
+
+    context.extensionSettings.anti_truncation.requireEndingMarker = true;
+    context.extensionSettings.anti_truncation.lightweightStatusFix = true;
+    eventSource.emit(event_types.GENERATION_STARTED, 'normal', {}, false);
+    eventSource.emit(event_types.MESSAGE_RECEIVED, 1, 'normal');
+    eventSource.emit(event_types.GENERATION_ENDED);
+    await wait(1100);
+    assert.equal(rawCalls.length, 1);
+    assert.ok(rawCalls[0].prompt.length < 1000);
+    assert.match(chat[1].mes, /SENTINEL DATA_FILE: TEST/);
+    assert.equal(updatedMessage.messageId, 1);
+    assert.equal(savedChat, true);
     assert.deepEqual(continueCalls, ['/continue']);
 });

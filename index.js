@@ -4,12 +4,14 @@ import {
     continuationMadeNoProgress,
     countVisibleChars,
     modelMatchesFilter,
+    stripReasoning,
     upsertAdditionalParameter,
+    visibleText,
 } from './lib/detect.js';
 
 const MODULE_NAME = 'anti_truncation';
 const EXTENSION_NAME = '防截断助手';
-const VERSION = '1.2.1';
+const VERSION = '1.3.0';
 const PROMPT_KEY = 'anti_truncation_guard';
 
 // SillyTavern extension prompt constants. Numeric values are used instead of
@@ -27,6 +29,7 @@ const DEFAULT_SETTINGS = Object.freeze({
     forceTarget: false,
     requireEndingMarker: false,
     endingMarkers: 'SENTINEL DATA_FILE,故事未定',
+    lightweightStatusFix: true,
     targetChars: 900,
     maxContinuations: 3,
     continueDelaySeconds: 0.8,
@@ -125,6 +128,7 @@ const state = {
     watchdogStopping: false,
     watchdogTriggered: false,
     expectingPluginContinue: false,
+    lightweightStatusFixInProgress: false,
     messageReceivedForGeneration: false,
     generationSnapshot: null,
     evaluationTimer: null,
@@ -194,6 +198,7 @@ function sanitizeSettings(candidate = {}) {
         'detectIncompleteEnding',
         'forceTarget',
         'requireEndingMarker',
+        'lightweightStatusFix',
         'streamWatchdog',
         'fastFirstToken',
         'requestGuard',
@@ -384,7 +389,7 @@ function isEligibleGenerationType(type) {
 }
 
 function onGenerationStarted(type, _options, dryRun) {
-    if (dryRun) return;
+    if (dryRun || state.lightweightStatusFixInProgress) return;
 
     const normalizedType = String(type || 'normal').toLowerCase();
     const pluginContinue = normalizedType === 'continue' && state.expectingPluginContinue;
@@ -477,6 +482,7 @@ function onGenerationStopped() {
 }
 
 function onGenerationEnded() {
+    if (state.lightweightStatusFixInProgress) return;
     const wasEligible = state.generationEligible;
     state.generationActive = false;
     stopWatchdog();
@@ -489,6 +495,7 @@ function onGenerationEnded() {
 }
 
 function onMessageReceived(messageId, type) {
+    if (state.lightweightStatusFixInProgress) return;
     if (!isEligibleGenerationType(type || state.generationType)) return;
     state.messageReceivedForGeneration = true;
     // GENERATION_ENDED and MESSAGE_RECEIVED can arrive in either order in
@@ -515,6 +522,7 @@ function onChatCompletionSettingsReady(request, requestContext) {
     const model = String(request.model || requestContext?.model || '');
     if (model) state.lastRequestModel = model;
 
+    if (state.lightweightStatusFixInProgress) return;
     if (!pluginEnabled() || !settings.requestGuard) return;
     if (['quiet', 'impersonate'].includes(state.generationType)) return;
     if (!modelAllowed(model)) return;
@@ -762,6 +770,78 @@ async function triggerContinue(analysis, messageId) {
     }
 }
 
+
+function previousStatusBar(beforeMessageId) {
+    const chat = Array.isArray(ctx().chat) ? ctx().chat : [];
+    const markers = String(settings.endingMarkers || '')
+        .split(/[,，\n]/)
+        .map(marker => marker.trim())
+        .filter(Boolean);
+    for (let index = Math.min(beforeMessageId - 1, chat.length - 1); index >= 0; index -= 1) {
+        const message = chat[index];
+        if (!message || message.is_user || message.is_system) continue;
+        const text = visibleText(message.mes || '');
+        const positions = markers
+            .map(marker => text.lastIndexOf(marker))
+            .filter(position => position >= 0);
+        if (positions.length === 0) continue;
+        return text.slice(Math.min(...positions)).slice(0, 2500);
+    }
+    return '';
+}
+
+async function appendLightweightStatusBar(message, messageId) {
+    const context = ctx();
+    if (typeof context.generateRaw !== 'function') return false;
+
+    const currentReply = visibleText(message.mes || '').slice(-4500);
+    const previous = previousStatusBar(messageId);
+    const prompt = [
+        previous ? `上一轮状态栏格式如下：\n${previous}` : '结尾状态栏必须包含 SENTINEL DATA_FILE、故事未定和记录。',
+        `\n本轮回复结尾如下：\n${currentReply}`,
+        '\n请根据本轮回复更新状态栏。只输出完整状态栏本身，不要续写剧情，不要解释，不要重复正文。',
+    ].join('\n');
+
+    state.lightweightStatusFixInProgress = true;
+    setStatus('轻量补状态栏', '只发送上一轮状态栏和本轮结尾，不再把整段上下文重发一遍。');
+    addLog('检测到缺状态栏，改用轻量补写，避免整段上下文 Continue。');
+    try {
+        const result = await context.generateRaw({
+            prompt,
+            systemPrompt: '你只负责补写角色扮演回复结尾的状态栏。严格沿用给出的格式，只输出状态栏。',
+            responseLength: 800,
+        });
+        const statusBar = visibleText(stripReasoning(String(result || ''))).trim();
+        const markers = String(settings.endingMarkers || '')
+            .split(/[,，\n]/)
+            .map(marker => marker.trim())
+            .filter(Boolean);
+        if (!statusBar || !markers.some(marker => statusBar.includes(marker))) {
+            addLog('轻量补状态栏未返回有效状态栏，已停止，不再整段重发。');
+            setStatus('状态栏未补上', '轻量请求没有返回有效状态栏，已停止以免继续烧时间和费用。');
+            return true;
+        }
+        message.mes = `${String(message.mes || '').trimEnd()}\n\n${statusBar}`;
+        if (typeof context.updateMessageBlock === 'function') {
+            context.updateMessageBlock(messageId, message);
+        }
+        if (typeof context.saveChatConditional === 'function') {
+            await context.saveChatConditional();
+        }
+        state.streamChars = countVisibleChars(message.mes);
+        setStatus('回复完整', '状态栏已轻量补上。');
+        addLog('状态栏已轻量补上，未重发整段上下文。');
+        return true;
+    } catch (error) {
+        addLog(`轻量补状态栏失败：${error?.message || error}。已停止，不再整段重发。`);
+        setStatus('状态栏补写失败', '上游请求失败，已停止自动重试。');
+        return true;
+    } finally {
+        state.lightweightStatusFixInProgress = false;
+        renderStatus(true);
+    }
+}
+
 async function evaluateLatestMessage(reason, options = {}) {
     const manual = Boolean(options.manual);
 
@@ -869,6 +949,15 @@ async function evaluateLatestMessage(reason, options = {}) {
         return;
     }
 
+    if (
+        analysis.code === 'missing-ending-marker'
+        && settings.lightweightStatusFix
+    ) {
+        state.chain.continuations += 1;
+        state.watchdogStopping = false;
+        if (await appendLightweightStatusBar(message, messageId)) return;
+    }
+
     state.chain.previousText = text;
     state.watchdogStopping = false;
     await triggerContinue(analysis, messageId);
@@ -966,6 +1055,7 @@ function applyArgonPreset() {
         forceTarget: false,
         requireEndingMarker: true,
         endingMarkers: 'SENTINEL DATA_FILE,故事未定',
+        lightweightStatusFix: true,
         targetChars: 1200,
         maxContinuations: 3,
         continueDelaySeconds: 0.8,
@@ -973,9 +1063,9 @@ function applyArgonPreset() {
         modelFilter: 'argon',
         streamWatchdog: true,
         stallSeconds: 45,
-        fastFirstToken: true,
-        firstTokenTimeoutSeconds: 75,
-        firstTokenRetries: 1,
+        fastFirstToken: false,
+        firstTokenTimeoutSeconds: 180,
+        firstTokenRetries: 0,
         slimRequestMode: 'on',
         requestGuard: true,
         minMaxTokens: 4096,
@@ -997,7 +1087,7 @@ function applyArgonPreset() {
     updatePromptInjection();
     resetChain();
     applyRecommendedSettings();
-    addLog('已载入梨量 Argon 推荐：Context 200000，目标 1200 字，缺状态栏自动补，首字 75 秒卡死重试 1 次。');
+    addLog('已载入梨量 Argon 推荐：Context 200000，目标 1200 字，缺状态栏自动补，缺状态栏轻量补写，首字重试关闭。');
     toast('success', '梨量 Argon 推荐设置已应用。');
 }
 
