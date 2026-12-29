@@ -41,6 +41,23 @@ test('accepts a complete short reply by default', () => {
     assert.equal(result.code, 'complete');
 });
 
+test('detects a complete body missing its status-bar ending', () => {
+    const options = {
+        requireEndingMarker: true,
+        endingMarkers: 'SENTINEL DATA_FILE,故事未定',
+    };
+    const missing = analyzeMessage('他死死按着宗九的手不放。“把申请单拿出来。”', options);
+    assert.equal(missing.shouldContinue, true);
+    assert.equal(missing.code, 'missing-ending-marker');
+
+    const complete = analyzeMessage(
+        '他死死按着宗九的手不放。“把申请单拿出来。”\n\nSENTINEL DATA_FILE: YAN XINDU\n故事未定\n记录',
+        options,
+    );
+    assert.equal(complete.shouldContinue, false);
+    assert.equal(complete.code, 'complete');
+});
+
 test('can continue a complete reply until the target length', () => {
     const result = analyzeMessage('他点了点头。', {
         targetChars: 900,

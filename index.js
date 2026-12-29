@@ -9,7 +9,7 @@ import {
 
 const MODULE_NAME = 'anti_truncation';
 const EXTENSION_NAME = '防截断助手';
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 const PROMPT_KEY = 'anti_truncation_guard';
 
 // SillyTavern extension prompt constants. Numeric values are used instead of
@@ -25,6 +25,8 @@ const DEFAULT_SETTINGS = Object.freeze({
     detectTitleOnly: true,
     detectIncompleteEnding: true,
     forceTarget: false,
+    requireEndingMarker: false,
+    endingMarkers: 'SENTINEL DATA_FILE,故事未定',
     targetChars: 900,
     maxContinuations: 3,
     continueDelaySeconds: 0.8,
@@ -112,6 +114,7 @@ const state = {
     firstTokenStopping: false,
     expectingPluginRetry: false,
     requestPromptChars: 0,
+    requestPromptTokensApprox: 0,
     requestMessageCount: 0,
     streamChunks: 0,
     streamChars: 0,
@@ -190,6 +193,7 @@ function sanitizeSettings(candidate = {}) {
         'detectTitleOnly',
         'detectIncompleteEnding',
         'forceTarget',
+        'requireEndingMarker',
         'streamWatchdog',
         'fastFirstToken',
         'requestGuard',
@@ -213,6 +217,7 @@ function sanitizeSettings(candidate = {}) {
     }
 
     merged.modelFilter = String(merged.modelFilter || '');
+    merged.endingMarkers = String(merged.endingMarkers || DEFAULT_SETTINGS.endingMarkers);
     merged.promptText = String(merged.promptText || DEFAULT_SETTINGS.promptText);
     return merged;
 }
@@ -432,14 +437,16 @@ function onStreamToken(payload) {
         : String(payload?.text || payload?.token || payload?.content || '');
 
     state.streamChunks += 1;
-    state.lastTokenAt = Date.now();
-    if (!state.firstTokenMs && state.startedAt) {
-        state.firstTokenMs = state.lastTokenAt - state.startedAt;
-        addLog(`首字已到达：${(state.firstTokenMs / 1000).toFixed(1)} 秒。`);
-    }
     if (text) {
         state.streamText = text;
         state.streamChars = countVisibleChars(text);
+    }
+    if (state.streamChars > 0) {
+        state.lastTokenAt = Date.now();
+        if (!state.firstTokenMs && state.startedAt) {
+            state.firstTokenMs = state.lastTokenAt - state.startedAt;
+            addLog(`首字已到达：${(state.firstTokenMs / 1000).toFixed(1)} 秒。`);
+        }
     }
     state.status = '流式接收中';
     state.statusDetail = `已收到 ${state.streamChunks} 个片段，约 ${state.streamChars} 字。`;
@@ -524,6 +531,15 @@ function onChatCompletionSettingsReady(request, requestContext) {
             0,
         );
     }, 0);
+    const promptTextForEstimate = messages.map(message => {
+        if (typeof message?.content === 'string') return message.content;
+        if (!Array.isArray(message?.content)) return '';
+        return message.content.map(part => String(part?.text || '')).join('');
+    }).join('\n');
+    const cjkChars = (promptTextForEstimate.match(/[\u3400-\u9fff\uf900-\ufaff]/g) || []).length;
+    state.requestPromptTokensApprox = Math.round(
+        cjkChars + Math.max(0, state.requestPromptChars - cjkChars) / 4,
+    );
 
     if (settings.slimRequestMode === 'on') {
         // Remove only empty optional fields. Model, messages and every
@@ -564,8 +580,12 @@ function onChatCompletionSettingsReady(request, requestContext) {
         + `${raised ? '（已抬高）' : ''}`
         + `${settings.requestReasoningEffort !== 'auto'
             ? `，reasoning_effort=${settings.requestReasoningEffort}`
-            : ''}；请求约 ${state.requestMessageCount} 条消息 / ${state.requestPromptChars} 字。`,
+            : ''}；请求约 ${state.requestMessageCount} 条消息 / ${state.requestPromptChars} 字 / ${state.requestPromptTokensApprox} tokens。`,
     );
+    if (state.requestPromptTokensApprox > settings.applyContextSize * 0.92) {
+        addLog(`警告：请求约 ${state.requestPromptTokensApprox} tokens，已接近或超过 Context Size ${settings.applyContextSize}，强制提示词可能被酒馆截断。`);
+        toast('warning', '提示词已接近上下文上限，请提高 Context Size。');
+    }
 }
 
 function startWatchdog() {
@@ -603,7 +623,6 @@ function checkWatchdog() {
         && settings.firstTokenRetries > 0
         && state.firstTokenRetriesUsed < settings.firstTokenRetries
         && !state.firstTokenStopping
-        && state.streamChunks === 0
         && state.streamChars <= 0
         && state.startedAt
         && now - state.startedAt >= settings.firstTokenTimeoutSeconds * 1000
@@ -828,6 +847,8 @@ async function evaluateLatestMessage(reason, options = {}) {
         detectTitleOnly: settings.detectTitleOnly,
         detectIncompleteEnding: settings.detectIncompleteEnding,
         maxTotalChars: settings.maxTotalChars,
+        requireEndingMarker: settings.requireEndingMarker,
+        endingMarkers: settings.endingMarkers,
     });
 
     if (!analysis.shouldContinue) {
@@ -943,6 +964,8 @@ function applyArgonPreset() {
         detectTitleOnly: true,
         detectIncompleteEnding: true,
         forceTarget: false,
+        requireEndingMarker: true,
+        endingMarkers: 'SENTINEL DATA_FILE,故事未定',
         targetChars: 1200,
         maxContinuations: 3,
         continueDelaySeconds: 0.8,
@@ -959,7 +982,12 @@ function applyArgonPreset() {
         requestReasoningEffort: 'low',
         injectPrompt: true,
         promptRole: 'system',
-        applyContextSize: 32768,
+        applyContextSize: 65536,
+        promptText: [
+            '[防截断] 完整写完本轮回复，不要只写标题或在句中停止。',
+            '每轮结尾必须带状态栏（SENTINEL DATA_FILE / 故事未定 / 记录）。',
+            '续写时从断点接续，不重复、不解释；若正文已完整但缺状态栏，只补状态栏，不要续写剧情。',
+        ].join('\n'),
         applyMaxTokens: 4096,
         applyReasoningEffort: 'low',
         writeReasoningAdditionalParameter: false,
@@ -969,7 +997,7 @@ function applyArgonPreset() {
     updatePromptInjection();
     resetChain();
     applyRecommendedSettings();
-    addLog('已载入梨量 Argon 推荐：目标 1200 字，首字 75 秒卡死重试 1 次，流停滞 45 秒后续写。');
+    addLog('已载入梨量 Argon 推荐：Context 65536，目标 1200 字，缺状态栏自动补，首字 75 秒卡死重试 1 次。');
     toast('success', '梨量 Argon 推荐设置已应用。');
 }
 

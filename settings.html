@@ -1,7 +1,7 @@
 <div id="st-anti-truncation-settings" class="st-at-settings">
     <div class="inline-drawer">
         <div class="inline-drawer-toggle inline-drawer-header st-at-header">
-            <span class="st-at-title"><b>防截断助手</b><small>v1.1.0</small></span>
+            <span class="st-at-title"><b>防截断助手</b><small>v1.2.0</small></span>
             <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content st-at-panel">
@@ -29,7 +29,8 @@
                     <label class="st-at-toggle"><input type="checkbox" data-st-at-setting="autoContinue"><span>自动 Continue</span></label>
                     <label class="st-at-toggle"><input type="checkbox" data-st-at-setting="detectTitleOnly"><span>只出标题时续写</span></label>
                     <label class="st-at-toggle"><input type="checkbox" data-st-at-setting="detectIncompleteEnding"><span>句子未完时续写</span></label>
-                    <label class="st-at-toggle st-at-toggle-wide"><input type="checkbox" data-st-at-setting="forceTarget"><span>完整但未达目标字数也续写</span></label>
+                    <label class="st-at-toggle"><input type="checkbox" data-st-at-setting="forceTarget"><span>未达目标也续写</span></label>
+                    <label class="st-at-toggle"><input type="checkbox" data-st-at-setting="requireEndingMarker"><span>缺状态栏时补写</span></label>
                 </div>
                 <div class="st-at-grid">
                     <label><span>目标字数</span><input class="text_pole" type="number" min="0" max="20000" step="100" data-st-at-setting="targetChars"></label>
@@ -37,6 +38,7 @@
                     <label><span>续写等待（秒）</span><input class="text_pole" type="number" min="0" max="30" step="0.5" data-st-at-setting="continueDelaySeconds"></label>
                     <label><span>总字数上限</span><input class="text_pole" type="number" min="500" max="100000" step="500" data-st-at-setting="maxTotalChars"></label>
                 </div>
+                <label class="st-at-wide-label"><span>结尾状态栏标记（多个用逗号分隔）</span><input class="text_pole" type="text" placeholder="SENTINEL DATA_FILE,故事未定" data-st-at-setting="endingMarkers"></label>
                 <label class="st-at-wide-label"><span>只对这些模型启用（留空 = 全部）</span><input class="text_pole" type="text" placeholder="例如：argon" data-st-at-setting="modelFilter"></label>
             </section>
 
