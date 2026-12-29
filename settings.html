@@ -1,11 +1,11 @@
 <div id="st-anti-truncation-settings" class="st-at-settings">
     <div class="inline-drawer">
         <div class="inline-drawer-toggle inline-drawer-header st-at-header">
-            <span class="st-at-title"><b>防截断助手</b><small>v1.5.0</small></span>
+            <span class="st-at-title"><b>防截断助手</b><small>v1.6.0</small></span>
             <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content st-at-panel">
-            <p class="st-at-intro">原生流式 · 截断自动续写 · 首字卡死自动重试。不读取或保存 API 密钥。</p>
+            <p class="st-at-intro">流式防截断 · 状态栏自适应 · token 按上文自动调整</p>
 
             <div class="st-at-status" aria-live="polite">
                 <div><span>状态</span><strong id="st-at-status-state">待命</strong></div>
@@ -16,15 +16,15 @@
             </div>
 
             <div class="st-at-actions">
-                <button id="st-at-argon-preset" class="menu_button st-at-primary" type="button">梨量 Argon 推荐</button>
-                <button id="st-at-speed-preset" class="menu_button" type="button">极速省钱</button>
-                <button id="st-at-apply-recommended" class="menu_button" type="button">应用酒馆设置</button>
+                <button id="st-at-argon-preset" class="menu_button st-at-primary" type="button">Argon 推荐</button>
+                <button id="st-at-speed-preset" class="menu_button" type="button">极速模式</button>
+                <button id="st-at-update" class="menu_button" type="button">检查更新</button>
                 <button id="st-at-check-now" class="menu_button" type="button">检测上一条</button>
-                <button id="st-at-stop-chain" class="menu_button" type="button">停止本轮续写</button>
             </div>
 
-            <section class="st-at-section">
-                <h4>自动续写</h4>
+            <details class="st-at-details">
+                <summary>自动续写</summary>
+                <div class="st-at-details-body">
                 <div class="st-at-toggle-grid">
                     <label class="st-at-toggle"><input type="checkbox" data-st-at-setting="enabled"><span>启用插件</span></label>
                     <label class="st-at-toggle"><input type="checkbox" data-st-at-setting="autoContinue"><span>自动 Continue</span></label>
@@ -42,10 +42,12 @@
                 </div>
                 <label class="st-at-wide-label"><span>结尾状态栏标记（多个用逗号分隔）</span><input class="text_pole" type="text" placeholder="SENTINEL DATA_FILE,故事未定" data-st-at-setting="endingMarkers"></label>
                 <label class="st-at-wide-label"><span>只对这些模型启用（留空 = 全部）</span><input class="text_pole" type="text" placeholder="例如：argon" data-st-at-setting="modelFilter"></label>
-            </section>
+                </div>
+            </details>
 
-            <section class="st-at-section">
-                <h4>首字与流式</h4>
+            <details class="st-at-details">
+                <summary>首字与流式</summary>
+                <div class="st-at-details-body">
                 <div class="st-at-toggle-grid">
                     <label class="st-at-toggle"><input type="checkbox" data-st-at-setting="fastFirstToken"><span>首字卡死自动重试</span></label>
                     <label class="st-at-toggle"><input type="checkbox" data-st-at-setting="streamWatchdog"><span>流停滞自动续写</span></label>
@@ -56,26 +58,27 @@
                     <label><span>流停滞超时（秒）</span><input class="text_pole" type="number" min="0" max="600" step="5" data-st-at-setting="stallSeconds"></label>
                     <label><span>请求精简</span><select class="text_pole" data-st-at-setting="slimRequestMode"><option value="on">开启</option><option value="off">关闭</option></select></label>
                 </div>
-                <p class="st-at-note">首字重试只处理排队卡死：超过设定时间仍无正文才停掉重发，不改模型、上下文和采样参数。重试会多产生一次请求费用。</p>
-            </section>
-
-            <details class="st-at-details">
-                <summary>请求防截断</summary>
-                <div class="st-at-details-body">
-                    <label class="st-at-toggle"><input type="checkbox" data-st-at-setting="requestGuard"><span>强制流式并保证输出额度</span></label>
-                    <label class="st-at-toggle"><input type="checkbox" data-st-at-setting="dynamicTokenLimit"><span>按上文自动调整 token 上限</span></label>
-                    <label class="st-at-toggle"><input type="checkbox" data-st-at-setting="promptSlimming"><span>提示词瘦身（去旧状态栏/重复段）</span></label>
-                    <label class="st-at-wide-label"><span>提示词 token 预算（0 = 不裁剪旧消息）</span><input class="text_pole" type="number" min="0" max="200000" step="1000" data-st-at-setting="promptTokenBudget"></label>
-                    <div class="st-at-grid">
-                        <label><span>基础 Max Tokens</span><input class="text_pole" type="number" min="256" max="65536" step="256" data-st-at-setting="minMaxTokens"></label>
-                        <label><span>Reasoning Effort</span><select class="text_pole" data-st-at-setting="requestReasoningEffort"><option value="auto">不修改</option><option value="minimal">Minimal</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
-                    </div>
-                    <p class="st-at-note">选 Low 会把 <code>reasoning_effort: low</code> 写入请求；若站方报 400，改回“不修改”。</p>
+                <p class="st-at-note">首字重试只处理排队卡死，稳定慢时请保持关闭。</p>
                 </div>
             </details>
 
             <details class="st-at-details">
-                <summary>防截断提示注入</summary>
+                <summary>Token 与请求</summary>
+                <div class="st-at-details-body">
+                    <label class="st-at-toggle"><input type="checkbox" data-st-at-setting="requestGuard"><span>强制流式并保证输出额度</span></label>
+                    <label class="st-at-toggle"><input type="checkbox" data-st-at-setting="dynamicTokenLimit"><span>按上文自动调整 token 上限</span></label>
+                    <label class="st-at-toggle"><input type="checkbox" data-st-at-setting="promptSlimming"><span>提示词瘦身（去旧状态栏/重复段）</span></label>
+                    <label class="st-at-wide-label"><span>提示词 token 预算（0 = 按上文自动）</span><input class="text_pole" type="number" min="0" max="200000" step="1000" data-st-at-setting="promptTokenBudget"></label>
+                    <div class="st-at-grid">
+                        <label><span>基础 Max Tokens</span><input class="text_pole" type="number" min="256" max="65536" step="256" data-st-at-setting="minMaxTokens"></label>
+                        <label><span>Reasoning Effort</span><select class="text_pole" data-st-at-setting="requestReasoningEffort"><option value="auto">不修改</option><option value="minimal">Minimal</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
+                    </div>
+                    <p class="st-at-note">Reasoning 若被站方拒绝（400），改回“不修改”。</p>
+                </div>
+            </details>
+
+            <details class="st-at-details">
+                <summary>提示注入</summary>
                 <div class="st-at-details-body">
                     <div class="st-at-grid">
                         <label class="st-at-toggle st-at-toggle-field"><input type="checkbox" data-st-at-setting="injectPrompt"><span>启用提示注入</span></label>
@@ -86,7 +89,7 @@
             </details>
 
             <details class="st-at-details">
-                <summary>一键应用到酒馆</summary>
+                <summary>酒馆设置</summary>
                 <div class="st-at-details-body">
                     <div class="st-at-grid">
                         <label><span>Context Size</span><input class="text_pole" type="number" min="4096" max="262144" step="1024" data-st-at-setting="applyContextSize"></label>
@@ -102,10 +105,12 @@
                 <summary>最近记录</summary>
                 <div class="st-at-details-body">
                     <div id="st-at-log" class="st-at-log" aria-live="polite">暂无记录。</div>
-                    <div class="st-at-actions st-at-actions-single">
-                        <button id="st-at-reset" class="menu_button" type="button">恢复插件默认设置</button>
+                    <div class="st-at-actions">
+                        <button id="st-at-apply-recommended" class="menu_button" type="button">应用酒馆设置</button>
+                        <button id="st-at-stop-chain" class="menu_button" type="button">停止本轮续写</button>
+                        <button id="st-at-reset" class="menu_button" type="button">恢复默认</button>
                     </div>
-                    <p class="st-at-warning">自动续写和首字重试都会产生额外 API 请求；次数上限就是止损线。</p>
+                    <p class="st-at-warning">自动续写会产生额外请求，次数上限即止损线。</p>
                 </div>
             </details>
         </div>

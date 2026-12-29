@@ -6,6 +6,7 @@ import {
     continuationMadeNoProgress,
     countVisibleChars,
     dynamicOutputTokenLimit,
+    dynamicPromptBudget,
     dynamicStatusTokenLimit,
     estimateTokenCount,
     modelMatchesFilter,
@@ -134,8 +135,11 @@ test('upserts JSON additional parameters and refuses invalid JSON', () => {
 
 test('infers the output token limit from recent reply lengths', () => {
     assert.equal(estimateTokenCount('你好世界'), 4);
-    const short = dynamicOutputTokenLimit(['短回复。', '也不长。'], { baseline: 4096 });
-    assert.equal(short.limit, 4096);
+    const short = dynamicOutputTokenLimit(['短回复。', '也不长。'], { baseline: 2048 });
+    assert.equal(short.limit, 2048);
+    assert.equal(dynamicPromptBudget(52571), 38000);
+    assert.equal(dynamicPromptBudget(12000), 16000);
+    assert.equal(dynamicPromptBudget(120000), 64000);
 
     const longReply = '剧情'.repeat(2500);
     const long = dynamicOutputTokenLimit(

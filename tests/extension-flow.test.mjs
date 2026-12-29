@@ -117,7 +117,7 @@ test('streaming title-only reply triggers one Continue and then stops', async ()
     };
     eventSource.emit(event_types.CHAT_COMPLETION_SETTINGS_READY, request, {});
     assert.equal(request.stream, true);
-    assert.equal(request.max_tokens, 4096);
+    assert.equal(request.max_tokens, 2048);
     assert.equal('seed' in request, false);
     assert.equal('user' in request, false);
     assert.equal('logprobs' in request, false);

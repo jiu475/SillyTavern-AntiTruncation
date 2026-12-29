@@ -4,6 +4,7 @@ import {
     continuationMadeNoProgress,
     countVisibleChars,
     dynamicOutputTokenLimit,
+    dynamicPromptBudget,
     dynamicStatusTokenLimit,
     modelMatchesFilter,
     slimPromptMessages,
@@ -14,7 +15,7 @@ import {
 
 const MODULE_NAME = 'anti_truncation';
 const EXTENSION_NAME = '防截断助手';
-const VERSION = '1.5.0';
+const VERSION = '1.6.0';
 const PROMPT_KEY = 'anti_truncation_guard';
 
 // SillyTavern extension prompt constants. Numeric values are used instead of
@@ -50,7 +51,7 @@ const DEFAULT_SETTINGS = Object.freeze({
     dynamicTokenLimit: true,
     promptSlimming: true,
     promptTokenBudget: 0,
-    minMaxTokens: 4096,
+    minMaxTokens: 2048,
     requestReasoningEffort: 'auto',
 
     injectPrompt: true,
@@ -543,8 +544,27 @@ function onChatCompletionSettingsReady(request, requestContext) {
         slimStats = slimPromptMessages(request.messages, {
             markers: settings.endingMarkers,
             keepStatusBars: 3,
-            budgetTokens: settings.promptTokenBudget,
+            budgetTokens: 0,
         });
+        const budgetTokens = settings.promptTokenBudget > 0
+            ? settings.promptTokenBudget
+            : dynamicPromptBudget(slimStats.afterTokens);
+        if (slimStats.afterTokens > budgetTokens) {
+            const budgeted = slimPromptMessages(slimStats.messages, {
+                markers: settings.endingMarkers,
+                keepStatusBars: 3,
+                budgetTokens,
+            });
+            slimStats = {
+                ...budgeted,
+                beforeTokens: slimStats.beforeTokens,
+                strippedStatusBars: slimStats.strippedStatusBars + budgeted.strippedStatusBars,
+                dedupedParagraphs: slimStats.dedupedParagraphs + budgeted.dedupedParagraphs,
+                budgetTokens,
+            };
+        } else {
+            slimStats = { ...slimStats, budgetTokens };
+        }
         request.messages = slimStats.messages;
     }
 
@@ -621,7 +641,7 @@ function onChatCompletionSettingsReady(request, requestContext) {
         + `${settings.requestReasoningEffort !== 'auto'
             ? `，reasoning_effort=${settings.requestReasoningEffort}`
             : ''}${slimStats && slimStats.afterTokens < slimStats.beforeTokens
-            ? `；提示词瘦身 ${slimStats.beforeTokens}→${slimStats.afterTokens} tokens（去旧状态栏 ${slimStats.strippedStatusBars} 个、去重复段 ${slimStats.dedupedParagraphs} 段、裁旧消息 ${slimStats.trimmedMessages} 条）`
+            ? `；提示词瘦身 ${slimStats.beforeTokens}→${slimStats.afterTokens} tokens（去旧状态栏 ${slimStats.strippedStatusBars} 个、去重复段 ${slimStats.dedupedParagraphs} 段、裁旧消息 ${slimStats.trimmedMessages} 条，预算 ${slimStats.budgetTokens}）`
             : ''}；请求约 ${state.requestMessageCount} 条消息 / ${state.requestPromptChars} 字 / ${state.requestPromptTokensApprox} tokens。`,
     );
     if (state.requestPromptTokensApprox > settings.applyContextSize * 0.92) {
@@ -1152,8 +1172,8 @@ function applyArgonPreset() {
         requestGuard: true,
         dynamicTokenLimit: true,
         promptSlimming: true,
-        promptTokenBudget: 36000,
-        minMaxTokens: 4096,
+        promptTokenBudget: 0,
+        minMaxTokens: 2048,
         requestReasoningEffort: 'low',
         injectPrompt: true,
         promptRole: 'system',
@@ -1172,27 +1192,118 @@ function applyArgonPreset() {
     updatePromptInjection();
     resetChain();
     applyRecommendedSettings();
-    addLog('已载入梨量 Argon 推荐：Context 200000，提示词预算 36000 tokens，目标 1200 字，状态栏轻量补写，首字重试关闭。');
+    addLog('已载入梨量 Argon 推荐：Context 200000，提示词预算按上文自动计算，目标 1200 字，状态栏轻量补写，首字重试关闭。');
     toast('success', '梨量 Argon 推荐设置已应用。');
 }
 
 
 function applySpeedPreset() {
-    applyArgonPreset();
     settings = sanitizeSettings({
         ...settings,
-        modelFilter: '',
-        promptSlimming: true,
-        promptTokenBudget: 32000,
-        requestReasoningEffort: 'minimal',
+        enabled: true,
+        autoContinue: true,
+        detectTitleOnly: true,
+        detectIncompleteEnding: true,
+        forceTarget: false,
+        requireEndingMarker: true,
+        endingMarkers: 'SENTINEL DATA_FILE,故事未定',
+        lightweightStatusFix: true,
         targetChars: 1000,
         maxContinuations: 2,
+        continueDelaySeconds: 0.8,
+        maxTotalChars: 12000,
+        modelFilter: '',
+        streamWatchdog: true,
+        stallSeconds: 45,
+        fastFirstToken: false,
+        firstTokenTimeoutSeconds: 180,
+        firstTokenRetries: 0,
+        slimRequestMode: 'on',
+        requestGuard: true,
+        dynamicTokenLimit: true,
+        promptSlimming: true,
+        promptTokenBudget: 0,
+        minMaxTokens: 2048,
+        requestReasoningEffort: 'minimal',
+        injectPrompt: true,
+        promptRole: 'system',
+        applyContextSize: 200000,
+        promptText: [
+            '[防截断] 完整写完本轮回复，不要只写标题或在句中停止。',
+            '每轮结尾必须带状态栏（SENTINEL DATA_FILE / 故事未定 / 记录）。',
+            '续写时从断点接续，不重复、不解释；若正文已完整但缺状态栏，只补状态栏，不要续写剧情。',
+        ].join('\n'),
+        applyMaxTokens: 4096,
+        applyReasoningEffort: 'low',
+        writeReasoningAdditionalParameter: false,
     });
     saveSettings();
     renderSettings();
     updatePromptInjection();
-    addLog('已载入极速省钱：提示词预算 32000 tokens，Reasoning minimal，旧状态栏和重复段自动瘦身。换 gemini-helium 或【梨量】gemini-3.8-flash 会更快更便宜。');
-    toast('success', '极速省钱设置已应用。');
+    resetChain();
+    applyRecommendedSettings();
+    addLog('已载入极速模式：token 预算按上文自动计算，Reasoning minimal，旧状态栏和重复段自动瘦身。');
+    toast('success', '极速模式已应用。');
+}
+
+function extensionFolderName() {
+    try {
+        const parts = new URL(import.meta.url).pathname.split('/').filter(Boolean);
+        const extensionsIndex = parts.lastIndexOf('extensions');
+        if (extensionsIndex >= 0 && parts[extensionsIndex + 1] === 'third-party') {
+            return decodeURIComponent(parts[extensionsIndex + 2] || '');
+        }
+        return decodeURIComponent(parts.at(-2) || '');
+    } catch {
+        return '';
+    }
+}
+
+async function checkForUpdate(button) {
+    const folder = extensionFolderName();
+    if (!folder) {
+        toast('error', '无法识别插件目录，请在扩展管理中更新。');
+        return;
+    }
+    const originalText = button?.textContent || '检查更新';
+    if (button) {
+        button.disabled = true;
+        button.textContent = '更新中…';
+    }
+    try {
+        const headers = ctx().getRequestHeaders?.() || { 'Content-Type': 'application/json' };
+        let lastError = '';
+        for (const global of [false, true]) {
+            const response = await fetch('/api/extensions/update', {
+                method: 'POST',
+                headers,
+                body: JSON.stringify({ extensionName: `/${folder}`, global }),
+            });
+            if (!response.ok) {
+                lastError = await response.text();
+                continue;
+            }
+            const data = await response.json();
+            if (data.isUpToDate) {
+                toast('success', '已经是最新版。');
+                addLog('检查更新完成：已经是最新版。');
+            } else {
+                toast('success', '更新完成，正在刷新酒馆。');
+                addLog(`插件已更新${data.shortCommitHash ? `到 ${data.shortCommitHash}` : ''}，正在刷新。`);
+                setTimeout(() => globalThis.location?.reload(), 900);
+            }
+            return;
+        }
+        throw new Error(lastError || '更新接口无响应');
+    } catch (error) {
+        toast('error', '一键更新失败，请在扩展管理中更新。');
+        addLog(`一键更新失败：${error?.message || error}`);
+    } finally {
+        if (button) {
+            button.disabled = false;
+            button.textContent = originalText;
+        }
+    }
 }
 
 function bindPanel() {
@@ -1219,6 +1330,9 @@ function bindPanel() {
 
     document.getElementById('st-at-argon-preset')?.addEventListener('click', applyArgonPreset);
     document.getElementById('st-at-speed-preset')?.addEventListener('click', applySpeedPreset);
+    document.getElementById('st-at-update')?.addEventListener('click', event => {
+        void checkForUpdate(event.currentTarget);
+    });
     document.getElementById('st-at-apply-recommended')?.addEventListener('click', applyRecommendedSettings);
 
     document.getElementById('st-at-check-now')?.addEventListener('click', () => {

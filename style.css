@@ -99,7 +99,7 @@
 
 .st-at-actions {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 6px;
     margin: 0 0 8px;
 }
@@ -119,8 +119,7 @@
 }
 
 .st-at-actions .st-at-primary {
-    grid-column: 1 / -1;
-    min-height: 40px;
+    min-height: 38px;
     border-color: #17181a !important;
     background: #17181a !important;
     color: #f7f3ea !important;
@@ -300,9 +299,6 @@
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
-    .st-at-actions .st-at-primary {
-        grid-column: 1 / -1;
-    }
 }
 
 @media (prefers-color-scheme: dark) {
@@ -329,4 +325,10 @@
     .st-at-note code {
         background: #2b2c2f;
     }
+}
+
+
+.st-at-actions .menu_button:disabled {
+    opacity: 0.55;
+    cursor: wait;
 }
