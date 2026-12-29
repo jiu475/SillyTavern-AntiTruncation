@@ -191,3 +191,13 @@ test('prompt slimming preserves thinking-plugin tags', () => {
     assert.equal(result.dedupedParagraphs, 0);
     assert.equal(result.messages.filter(message => message.content.includes('thinkless_preset')).length, 2);
 });
+
+
+test('continues body before a residual date/record tail', () => {
+    const result = analyzeMessage('正文写到靶场刺\n\n于December 29, 2026 9:07 PM\n记录', {
+        requireEndingMarker: true,
+        endingMarkers: 'SENTINEL DATA_FILE,故事未定',
+    });
+    assert.equal(result.code, 'incomplete-ending');
+    assert.equal(result.shouldContinue, true);
+});
