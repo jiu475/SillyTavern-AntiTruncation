@@ -1,7 +1,7 @@
 <div id="st-anti-truncation-settings" class="st-at-settings">
     <div class="inline-drawer">
         <div class="inline-drawer-toggle inline-drawer-header st-at-header">
-            <span class="st-at-title"><b>防截断助手</b><small>v1.6.0</small></span>
+            <span class="st-at-title"><b>防截断助手</b><small>v1.7.0</small></span>
             <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content st-at-panel">
@@ -51,6 +51,8 @@
                 <div class="st-at-toggle-grid">
                     <label class="st-at-toggle"><input type="checkbox" data-st-at-setting="fastFirstToken"><span>首字卡死自动重试</span></label>
                     <label class="st-at-toggle"><input type="checkbox" data-st-at-setting="streamWatchdog"><span>流停滞自动续写</span></label>
+                    <label class="st-at-toggle"><input type="checkbox" data-st-at-setting="smoothStreaming"><span>平滑出字</span></label>
+                    <label><span>出字速度（1–100）</span><input class="text_pole" type="number" min="1" max="100" step="1" data-st-at-setting="smoothStreamingSpeed"></label>
                 </div>
                 <div class="st-at-grid">
                     <label><span>首字超时（秒）</span><input class="text_pole" type="number" min="15" max="600" step="5" data-st-at-setting="firstTokenTimeoutSeconds"></label>
@@ -58,7 +60,7 @@
                     <label><span>流停滞超时（秒）</span><input class="text_pole" type="number" min="0" max="600" step="5" data-st-at-setting="stallSeconds"></label>
                     <label><span>请求精简</span><select class="text_pole" data-st-at-setting="slimRequestMode"><option value="on">开启</option><option value="off">关闭</option></select></label>
                 </div>
-                <p class="st-at-note">首字重试只处理排队卡死，稳定慢时请保持关闭。</p>
+                <p class="st-at-note">平滑出字会把一坨一坨到达的片段拆匀显示；首字重试只处理排队卡死，稳定慢时请保持关闭。</p>
                 </div>
             </details>
 

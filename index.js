@@ -15,7 +15,7 @@ import {
 
 const MODULE_NAME = 'anti_truncation';
 const EXTENSION_NAME = '防截断助手';
-const VERSION = '1.6.0';
+const VERSION = '1.7.0';
 const PROMPT_KEY = 'anti_truncation_guard';
 
 // SillyTavern extension prompt constants. Numeric values are used instead of
@@ -41,6 +41,8 @@ const DEFAULT_SETTINGS = Object.freeze({
     modelFilter: '',
 
     streamWatchdog: true,
+    smoothStreaming: true,
+    smoothStreamingSpeed: 88,
     stallSeconds: 45,
     fastFirstToken: false,
     firstTokenTimeoutSeconds: 75,
@@ -72,6 +74,7 @@ const NUMERIC_LIMITS = Object.freeze({
     maxContinuations: [0, 10],
     continueDelaySeconds: [0, 30],
     maxTotalChars: [500, 100000],
+    smoothStreamingSpeed: [1, 100],
     stallSeconds: [0, 600],
     firstTokenTimeoutSeconds: [15, 600],
     firstTokenRetries: [0, 3],
@@ -208,6 +211,7 @@ function sanitizeSettings(candidate = {}) {
         'requireEndingMarker',
         'lightweightStatusFix',
         'streamWatchdog',
+        'smoothStreaming',
         'fastFirstToken',
         'requestGuard',
         'dynamicTokenLimit',
@@ -1137,6 +1141,14 @@ function applyRecommendedSettings() {
         }
     }
 
+    if (settings.smoothStreaming) {
+        if (setDomValue('#smooth_streaming', true)) applied.push('平滑流式');
+        if (setDomValue('#smooth_streaming_speed', settings.smoothStreamingSpeed)) {
+            applied.push(`出字速度 ${settings.smoothStreamingSpeed}`);
+        }
+        setDomValue('#streaming_fps', 30);
+    }
+
     context.saveSettingsDebounced?.();
     const summary = applied.length
         ? `已应用：${applied.join('、')}。`
@@ -1164,6 +1176,8 @@ function applyArgonPreset() {
         maxTotalChars: 12000,
         modelFilter: 'argon',
         streamWatchdog: true,
+        smoothStreaming: true,
+        smoothStreamingSpeed: 88,
         stallSeconds: 45,
         fastFirstToken: false,
         firstTokenTimeoutSeconds: 180,
@@ -1214,6 +1228,8 @@ function applySpeedPreset() {
         maxTotalChars: 12000,
         modelFilter: '',
         streamWatchdog: true,
+        smoothStreaming: true,
+        smoothStreamingSpeed: 88,
         stallSeconds: 45,
         fastFirstToken: false,
         firstTokenTimeoutSeconds: 180,
