@@ -1,7 +1,7 @@
 <div id="st-anti-truncation-settings" class="st-at-settings">
     <div class="inline-drawer">
         <div class="inline-drawer-toggle inline-drawer-header st-at-header">
-            <span class="st-at-title"><b>防截断助手</b><small>v1.4.0</small></span>
+            <span class="st-at-title"><b>防截断助手</b><small>v1.5.0</small></span>
             <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content st-at-panel">
@@ -17,6 +17,7 @@
 
             <div class="st-at-actions">
                 <button id="st-at-argon-preset" class="menu_button st-at-primary" type="button">梨量 Argon 推荐</button>
+                <button id="st-at-speed-preset" class="menu_button" type="button">极速省钱</button>
                 <button id="st-at-apply-recommended" class="menu_button" type="button">应用酒馆设置</button>
                 <button id="st-at-check-now" class="menu_button" type="button">检测上一条</button>
                 <button id="st-at-stop-chain" class="menu_button" type="button">停止本轮续写</button>
@@ -63,9 +64,11 @@
                 <div class="st-at-details-body">
                     <label class="st-at-toggle"><input type="checkbox" data-st-at-setting="requestGuard"><span>强制流式并保证输出额度</span></label>
                     <label class="st-at-toggle"><input type="checkbox" data-st-at-setting="dynamicTokenLimit"><span>按上文自动调整 token 上限</span></label>
+                    <label class="st-at-toggle"><input type="checkbox" data-st-at-setting="promptSlimming"><span>提示词瘦身（去旧状态栏/重复段）</span></label>
+                    <label class="st-at-wide-label"><span>提示词 token 预算（0 = 不裁剪旧消息）</span><input class="text_pole" type="number" min="0" max="200000" step="1000" data-st-at-setting="promptTokenBudget"></label>
                     <div class="st-at-grid">
                         <label><span>基础 Max Tokens</span><input class="text_pole" type="number" min="256" max="65536" step="256" data-st-at-setting="minMaxTokens"></label>
-                        <label><span>Reasoning Effort</span><select class="text_pole" data-st-at-setting="requestReasoningEffort"><option value="auto">不修改</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
+                        <label><span>Reasoning Effort</span><select class="text_pole" data-st-at-setting="requestReasoningEffort"><option value="auto">不修改</option><option value="minimal">Minimal</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
                     </div>
                     <p class="st-at-note">选 Low 会把 <code>reasoning_effort: low</code> 写入请求；若站方报 400，改回“不修改”。</p>
                 </div>

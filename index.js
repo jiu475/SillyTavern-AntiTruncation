@@ -6,6 +6,7 @@ import {
     dynamicOutputTokenLimit,
     dynamicStatusTokenLimit,
     modelMatchesFilter,
+    slimPromptMessages,
     stripReasoning,
     upsertAdditionalParameter,
     visibleText,
@@ -13,7 +14,7 @@ import {
 
 const MODULE_NAME = 'anti_truncation';
 const EXTENSION_NAME = '防截断助手';
-const VERSION = '1.4.0';
+const VERSION = '1.5.0';
 const PROMPT_KEY = 'anti_truncation_guard';
 
 // SillyTavern extension prompt constants. Numeric values are used instead of
@@ -47,6 +48,8 @@ const DEFAULT_SETTINGS = Object.freeze({
 
     requestGuard: true,
     dynamicTokenLimit: true,
+    promptSlimming: true,
+    promptTokenBudget: 0,
     minMaxTokens: 4096,
     requestReasoningEffort: 'auto',
 
@@ -72,6 +75,7 @@ const NUMERIC_LIMITS = Object.freeze({
     firstTokenTimeoutSeconds: [15, 600],
     firstTokenRetries: [0, 3],
     minMaxTokens: [256, 65536],
+    promptTokenBudget: [0, 200000],
     applyContextSize: [4096, 262144],
     applyMaxTokens: [256, 65536],
 });
@@ -206,13 +210,14 @@ function sanitizeSettings(candidate = {}) {
         'fastFirstToken',
         'requestGuard',
         'dynamicTokenLimit',
+        'promptSlimming',
         'injectPrompt',
         'writeReasoningAdditionalParameter',
     ]) {
         merged[key] = Boolean(merged[key]);
     }
 
-    if (!['auto', 'low', 'medium', 'high'].includes(merged.requestReasoningEffort)) {
+    if (!['auto', 'minimal', 'low', 'medium', 'high'].includes(merged.requestReasoningEffort)) {
         merged.requestReasoningEffort = DEFAULT_SETTINGS.requestReasoningEffort;
     }
     if (!['auto', 'low', 'medium', 'high'].includes(merged.applyReasoningEffort)) {
@@ -533,6 +538,16 @@ function onChatCompletionSettingsReady(request, requestContext) {
 
     request.stream = true;
 
+    let slimStats = null;
+    if (settings.promptSlimming && Array.isArray(request.messages)) {
+        slimStats = slimPromptMessages(request.messages, {
+            markers: settings.endingMarkers,
+            keepStatusBars: 3,
+            budgetTokens: settings.promptTokenBudget,
+        });
+        request.messages = slimStats.messages;
+    }
+
     const messages = Array.isArray(request.messages) ? request.messages : [];
     state.requestMessageCount = messages.length;
     state.requestPromptChars = messages.reduce((total, message) => {
@@ -605,6 +620,8 @@ function onChatCompletionSettingsReady(request, requestContext) {
         + `${raised ? '（已抬高）' : ''}`
         + `${settings.requestReasoningEffort !== 'auto'
             ? `，reasoning_effort=${settings.requestReasoningEffort}`
+            : ''}${slimStats && slimStats.afterTokens < slimStats.beforeTokens
+            ? `；提示词瘦身 ${slimStats.beforeTokens}→${slimStats.afterTokens} tokens（去旧状态栏 ${slimStats.strippedStatusBars} 个、去重复段 ${slimStats.dedupedParagraphs} 段、裁旧消息 ${slimStats.trimmedMessages} 条）`
             : ''}；请求约 ${state.requestMessageCount} 条消息 / ${state.requestPromptChars} 字 / ${state.requestPromptTokensApprox} tokens。`,
     );
     if (state.requestPromptTokensApprox > settings.applyContextSize * 0.92) {
@@ -1134,6 +1151,8 @@ function applyArgonPreset() {
         slimRequestMode: 'on',
         requestGuard: true,
         dynamicTokenLimit: true,
+        promptSlimming: true,
+        promptTokenBudget: 36000,
         minMaxTokens: 4096,
         requestReasoningEffort: 'low',
         injectPrompt: true,
@@ -1153,8 +1172,27 @@ function applyArgonPreset() {
     updatePromptInjection();
     resetChain();
     applyRecommendedSettings();
-    addLog('已载入梨量 Argon 推荐：Context 200000，目标 1200 字，缺状态栏自动补，缺状态栏轻量补写，首字重试关闭。');
+    addLog('已载入梨量 Argon 推荐：Context 200000，提示词预算 36000 tokens，目标 1200 字，状态栏轻量补写，首字重试关闭。');
     toast('success', '梨量 Argon 推荐设置已应用。');
+}
+
+
+function applySpeedPreset() {
+    applyArgonPreset();
+    settings = sanitizeSettings({
+        ...settings,
+        modelFilter: '',
+        promptSlimming: true,
+        promptTokenBudget: 32000,
+        requestReasoningEffort: 'minimal',
+        targetChars: 1000,
+        maxContinuations: 2,
+    });
+    saveSettings();
+    renderSettings();
+    updatePromptInjection();
+    addLog('已载入极速省钱：提示词预算 32000 tokens，Reasoning minimal，旧状态栏和重复段自动瘦身。换 gemini-helium 或【梨量】gemini-3.8-flash 会更快更便宜。');
+    toast('success', '极速省钱设置已应用。');
 }
 
 function bindPanel() {
@@ -1180,6 +1218,7 @@ function bindPanel() {
     });
 
     document.getElementById('st-at-argon-preset')?.addEventListener('click', applyArgonPreset);
+    document.getElementById('st-at-speed-preset')?.addEventListener('click', applySpeedPreset);
     document.getElementById('st-at-apply-recommended')?.addEventListener('click', applyRecommendedSettings);
 
     document.getElementById('st-at-check-now')?.addEventListener('click', () => {

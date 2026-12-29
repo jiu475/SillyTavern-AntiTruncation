@@ -9,6 +9,7 @@ import {
     dynamicStatusTokenLimit,
     estimateTokenCount,
     modelMatchesFilter,
+    slimPromptMessages,
     stripReasoning,
     upsertAdditionalParameter,
 } from '../lib/detect.js';
@@ -146,4 +147,31 @@ test('infers the output token limit from recent reply lengths', () => {
     assert.equal(long.sampleCount, 3);
 
     assert.ok(dynamicStatusTokenLimit(['状态'.repeat(800)]) > 1200);
+});
+
+
+test('slims old status bars, duplicate system paragraphs and old turns', () => {
+    const repeated = '这是一段很长的系统规则，'.repeat(12);
+    const messages = [
+        { role: 'system', content: repeated },
+        { role: 'system', content: repeated },
+        ...Array.from({ length: 16 }, (_value, index) => ({
+            role: index % 2 ? 'assistant' : 'user',
+            content: index % 2
+                ? `第 ${index} 轮正文。\n\nSENTINEL DATA_FILE: OLD\n故事未定\n记录`
+                : `第 ${index} 轮输入${'内容'.repeat(200)}`,
+        })),
+        { role: 'user', content: '最新输入' },
+    ];
+    const result = slimPromptMessages(messages, {
+        markers: 'SENTINEL DATA_FILE,故事未定',
+        keepStatusBars: 3,
+        budgetTokens: 2500,
+    });
+    assert.ok(result.afterTokens < result.beforeTokens);
+    assert.ok(result.strippedStatusBars >= 4);
+    assert.equal(result.dedupedParagraphs, 1);
+    assert.ok(result.trimmedMessages > 0);
+    assert.equal(result.messages.at(-1).content, '最新输入');
+    assert.ok(result.messages.some(message => message.content.includes('SENTINEL DATA_FILE')));
 });
