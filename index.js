@@ -9,7 +9,7 @@ import {
 
 const MODULE_NAME = 'anti_truncation';
 const EXTENSION_NAME = '防截断助手';
-const VERSION = '1.2.0';
+const VERSION = '1.2.1';
 const PROMPT_KEY = 'anti_truncation_guard';
 
 // SillyTavern extension prompt constants. Numeric values are used instead of
@@ -982,7 +982,7 @@ function applyArgonPreset() {
         requestReasoningEffort: 'low',
         injectPrompt: true,
         promptRole: 'system',
-        applyContextSize: 65536,
+        applyContextSize: 200000,
         promptText: [
             '[防截断] 完整写完本轮回复，不要只写标题或在句中停止。',
             '每轮结尾必须带状态栏（SENTINEL DATA_FILE / 故事未定 / 记录）。',
@@ -997,7 +997,7 @@ function applyArgonPreset() {
     updatePromptInjection();
     resetChain();
     applyRecommendedSettings();
-    addLog('已载入梨量 Argon 推荐：Context 65536，目标 1200 字，缺状态栏自动补，首字 75 秒卡死重试 1 次。');
+    addLog('已载入梨量 Argon 推荐：Context 200000，目标 1200 字，缺状态栏自动补，首字 75 秒卡死重试 1 次。');
     toast('success', '梨量 Argon 推荐设置已应用。');
 }
 

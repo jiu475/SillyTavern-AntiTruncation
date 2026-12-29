@@ -84,7 +84,7 @@ SillyTavern-AntiTruncation/
 | 项目 | 值 |
 | --- | --- |
 | 模型过滤 | `argon` |
-| Context Size | `65536` |
+| Context Size | `200000` |
 | Max Response Length | `4096` |
 | Streaming | 开启 |
 | Reasoning Effort | `low` |
